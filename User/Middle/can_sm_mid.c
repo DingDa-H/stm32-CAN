@@ -8,6 +8,7 @@
 #include "can_sm_mid.h"
 #include "can_device.h"              // Bus-Off 标志读写、ESR 快照原语
 #include "can_cfg.h"                 // L1/L2 阈值与等待时间参数、Can_BusOffSnapshotTypeDef
+#include "can_tp_mid.h"
 #include "stm32f1xx_hal.h"           // HAL_GetTick、CAN_ESR_* 宏
 
 // 全局调试变量（volatile 防止编译器优化，供 Watch 窗口查看 ESR/TEC/LEC）
@@ -90,6 +91,7 @@ void vCanSmMainFunction(void)
 		{
 			if ((ucCanDevice_EnterInitMode() == 0U) && (ucCanDevice_ExitInitMode() == 0U))
 			{
+				vCanTpAbort(); 							//清空ISO-TP 状态
 				emBusoffStateCur = emBusoffObserving;
 				ulBusoffTimestamp = HAL_GetTick();		//记录当前时间用于稳定判定
 			}

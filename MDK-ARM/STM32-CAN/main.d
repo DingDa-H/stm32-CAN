@@ -36,3 +36,6 @@ stm32-can\main.o: ../User/Device/oled_device.h
 stm32-can\main.o: ../User/Device/botton.h
 stm32-can\main.o: ../User/APP/can_app.h
 stm32-can\main.o: ../User/Device/adc_device.h
+stm32-can\main.o: ../User/Middle/can_tp_mid.h
+stm32-can\main.o: ../User/Device/can_device.h
+stm32-can\main.o: ../User/Config/can_cfg.h

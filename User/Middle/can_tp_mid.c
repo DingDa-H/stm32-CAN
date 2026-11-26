@@ -26,6 +26,18 @@ static uint8_t s_ucExpectedSn = 0U;
 
 /* ================== 发送端私有变量定义 ================== */
 
+// 接收方要求的块大小（BS）
+static uint8_t s_ucTxBlockSize = 0U;
+
+// 当前块已发送的帧数计数
+static uint8_t s_ucTxBlockCount = 0U;
+
+// 接收方要求的最小间隔时间（STmin，单位 ms）
+static uint8_t s_ucTxStmin = 0U;
+
+// 记录上一帧 CF 的发送时刻，用于 STmin 控制
+static uint32_t s_ulTxCfTimestamp = 0U;
+
 // 发送状态机当前状态
 static emIsoTpTxState s_emTxState = emTpTxIdle;
 
@@ -50,7 +62,11 @@ static uint32_t s_ulTxTimestamp = 0U;
  */
 void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
 {
-    if (pstFrame == NULL) return;
+	// 补充：空指针校验与 DLC 基础校验（防止读取 Data[0] 时越界）
+    if ((pstFrame == NULL) || (pstFrame->stHeader.DLC == 0U))
+    {
+        return;
+    }
 
     // 1. 提取协议控制字节（PCI），即数据场的第 0 个字节
     uint8_t ucPci = pstFrame->aucData[0];
@@ -65,9 +81,17 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
 			// 长度在低 4 位
             uint8_t ucSfLen = ucPci & 0x0F; 
             
-            // 判空保护
-            if (ucSfLen > 7U) return; 
+            // 单帧长度必须为 1~7，零长度按非法帧丢弃
+            if ((ucSfLen == 0U) || (ucSfLen > 7U))
+            {
+                return;
+            }
 
+			// DLC 校验：确保收到的字节数足够涵盖声明的数据长度（PCI 1 字节 + 数据长度）
+			if (pstFrame->stHeader.DLC < (ucSfLen + 1U)) 
+            {
+                return; 
+            }
             // 把真实数据拷贝到接收缓冲区（跳过第 0 个字节的 PCI --[i + 1U]）
             for (uint8_t i = 0U; i < ucSfLen; i++)
             {
@@ -83,13 +107,27 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
 		}
         case 0x1: // ================= 首帧 (FF) =================
 		{
-			// 长度在低 4 位（高 8 位） + 第 1 个字节（低 8 位）
-            s_usRxTotalLen = ((uint16_t)(ucPci & 0x0F) << 8) | pstFrame->aucData[1];
-            
-            // 安全检查：如果总长度大于我们定义的缓冲区(64)，直接丢弃
-            if (s_usRxTotalLen > CAN_TP_RX_BUF_SIZE) 
+			// 首帧必须是完整的 8 字节
+            if (pstFrame->stHeader.DLC != 8U)
             {
-                s_emRxState = emTpRxIdle; 
+                // 非法首帧：放弃可能正在进行的旧接收，避免旧状态残留到 N_Cr 超时
+                s_emRxState = emTpRxIdle;
+                s_usRxCurrentLen = 0U;
+                s_usRxTotalLen = 0U;
+                s_ucRxCompleteFlag = 0U;
+                s_ucExpectedSn = 0U;
+                return;
+            }
+			// 总长度高 4 位在 PCI 低 4 位，低 8 位在 Data[1]
+            s_usRxTotalLen = ((uint16_t)(ucPci & 0x0F) << 8) | pstFrame->aucData[1];
+
+            // DLC 已在上方校验；此处只校验总长度：必须大于 7（否则应使用单帧），且不能超过接收缓冲区
+            if ((s_usRxTotalLen <= 7U) || (s_usRxTotalLen > CAN_TP_RX_BUF_SIZE))
+            {
+				s_emRxState = emTpRxIdle;
+				s_usRxCurrentLen = 0U;
+				s_usRxTotalLen = 0U;
+				s_ucRxCompleteFlag = 0U;
                 return;
             }
 			s_ucExpectedSn = 1U;
@@ -107,19 +145,14 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
             s_emRxState = emTpRxWaitCF;
             
             // 在这里调用底层函数，回复一个流控帧 (FC) 告诉对方继续发
-            // 流控帧通常长这样：Data[0]=0x30, Data[1]=0x00, Data[2]=0x00, 其余0xCC
-			// 1. 准备 8 字节的发送缓冲
-            uint8_t aucFcData[8] = {0};
+            // 流控帧通常长这样：Data[0]=0x30, Data[1]=0x00, Data[2]=0x00, 其余0x55
+			// 1. 准备 8 字节的发送缓冲，未用字节统一填 0x55
+            uint8_t aucFcData[8] = {0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55};
             
             // 2. 填充流控帧的协议数据
             aucFcData[0] = 0x30; // 0x30 = 流控帧 (高4位3) + 继续发送CTS (低4位0)
             aucFcData[1] = 0x00; // BS (Block Size) = 0，表示允许发送方一口气把剩余数据全发过来
             aucFcData[2] = 0x00; // STmin = 0，表示连续帧之间的间隔时间最小为0ms
-            aucFcData[3] = 0xCC; // 填充字节 (习惯用法)
-            aucFcData[4] = 0xCC; 
-            aucFcData[5] = 0xCC;
-            aucFcData[6] = 0xCC;
-            aucFcData[7] = 0xCC;
 
             // 3. 构造发送参数结构体
             stCanTxParamTdf stTxMsg_FC = {
@@ -134,6 +167,9 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
 			// 判断底层发送是否成功、0为发送成功
 			if (ucDeviceCan_Transmit(&stTxMsg_FC) != 0U)
 			{
+				s_usRxCurrentLen = 0U;
+				s_usRxTotalLen = 0U;
+				s_ucRxCompleteFlag = 0U;
 				s_emRxState = emTpRxIdle;		// 失败重置状态
 			}
             break;
@@ -142,10 +178,20 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
 
         case 0x2: // ================= 连续帧 (CF) =================
 		{
+			if (s_emRxState != emTpRxWaitCF) { return; }
+			
+			// DLC 校验：连续帧必须是完整的 8 字节
+            if (pstFrame->stHeader.DLC != 8U)
+            {
+                return; // 丢弃该异常帧，等待下一次正常重传
+            }
 			// 1. 提取当前的序列号（Data[0] 的低 4 位）
 			uint8_t ucCurrentSn = pstFrame->aucData[0] & 0x0F;
+			
 			if (ucCurrentSn == s_ucExpectedSn) 
 			{
+				//收到合法的 CF，立刻刷新接收时间戳
+				s_ulRxTimestamp = HAL_GetTick();
 				// 把真实数据拷贝到接收缓冲区（跳过第 0 个字节的 PCI --[i + 1U]）
 				for (uint8_t i = 0U; i < 7; i++)
 				{
@@ -172,6 +218,9 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
 			{
 				// 序列号对不上（丢包了或乱序了），直接放弃本次接收
 				s_emRxState = emTpRxIdle;
+				s_usRxCurrentLen = 0U;
+				s_usRxTotalLen = 0U;
+				s_ucRxCompleteFlag = 0U;
 			}
 			break;
 		}
@@ -179,7 +228,56 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
 
         case 0x3:
 		{
-			// 流控帧 (FC) 是接收端回给发送端的，如果你只做接收，这里暂时不用管
+			// 检查当前是否处于等待流控帧的发送状态
+            if (s_emTxState == emTpTxWaitFC)
+            {
+				// FC 帧至少需要包含 PCI、BS、STmin 三个字节
+                if (pstFrame->stHeader.DLC < 3U)
+                {
+                    return; 								// 长度不够，直接丢弃，继续等下一个流控帧
+                }
+                uint8_t ucFlowStatus = ucPci & 0x0F; 		// 提取流控状态（低 4 位）
+                
+                if (ucFlowStatus == 0U)	 					// 0 = CTS (Clear To Send)
+                {
+                    // 提取 BS 和 STmin
+                    s_ucTxBlockSize = pstFrame->aucData[1];
+
+                    // STmin 按 ISO 15765-2 编码处理：
+                    // 0x00~0x7F 直接使用；0xF1~0xF9 为 100~900us，1ms tick 下按 1ms；
+                    // 其余保留值按最大 0x7F（127ms）处理
+                    uint8_t ucRawStmin = pstFrame->aucData[2];
+                    if ((ucRawStmin >= 0xF1U) && (ucRawStmin <= 0xF9U))
+                    {
+                        s_ucTxStmin = 1U;
+                    }
+                    else if (ucRawStmin > 0x7FU)
+                    {
+                        s_ucTxStmin = 0x7FU;
+                    }
+                    else
+                    {
+                        s_ucTxStmin = ucRawStmin;
+                    }
+
+                    s_ucTxBlockCount = 0U;         			// 块内已发送计数清零
+					
+					s_ulTxCfTimestamp = HAL_GetTick(); 		// 收到 CTS 时，重置发送时间戳，避免受上一笔传输影响
+                    s_emTxState = emTpTxSendCF;    			// 切换状态，开始发送 CF
+                }
+                else if (ucFlowStatus == 1U) 				// 1 = WAIT
+                {
+                    // 对方让等，重启 N_Bs 超时计时器，状态保持 emTpTxWaitFC
+                    s_ulTxTimestamp = HAL_GetTick(); 
+                }
+                else if (ucFlowStatus == 2U) 				// 2 = OVFLW (Overflow)
+                {
+                    // 对方溢出，中止发送
+                    s_emTxState = emTpTxIdle; 
+                    s_usTxCurrentLen = 0U;
+                    s_ucTxBlockCount = 0U;
+                }
+            }
             break;
 		}
         default:
@@ -189,16 +287,32 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
 
 /**
  * @brief   从接收缓冲区中提取完整的 ISO-TP 报文数据
- * @param   pucBuf 应用层提供的数据接收缓冲区指针
- * @param   pusLen 用于返回实际提取的数据字节长度
- * @retval  1U 成功提取完整报文；0U 当前无完整报文
+ * @param   pucBuf   应用层提供的数据接收缓冲区指针
+ * @param   usMaxLen 应用层缓冲区容量（字节）
+ * @param   pusLen   用于返回实际提取的数据字节长度
+ * @retval  1U 成功提取完整报文；0U 当前无完整报文、参数错误或缓冲区不足
+ * @note    缓冲区不足时丢弃当前报文，避免越界写入
  */
-uint8_t ucCanTpGetMessage(uint8_t *pucBuf, uint16_t *pusLen)
+uint8_t ucCanTpGetMessage(uint8_t *pucBuf, uint16_t usMaxLen, uint16_t *pusLen)
 {
+	// 防御性判空（HardFault 保护）
+    if ((pucBuf == NULL) || (pusLen == NULL))
+    {
+        return 0U;
+    }
     // 检查报文接收完成标志位
     if (s_ucRxCompleteFlag == 0U)
     {
         return 0U; 
+    }
+
+    // 容量校验：调用方缓冲区必须能容纳整条报文
+    if (s_usRxCurrentLen > usMaxLen)
+    {
+        s_ucRxCompleteFlag = 0U;
+        s_usRxCurrentLen = 0U;
+        s_usRxTotalLen = 0U;
+        return 0U;
     }
 
     // 将内部接收缓冲区中的数据拷贝至应用层提供的目标缓冲区
@@ -230,9 +344,10 @@ void vCanTpMainFunction(void)
 		if((HAL_GetTick() - s_ulRxTimestamp) >= CAN_TP_N_CR_MS)
 		{
 			// 超时，丢弃当前接收数据，状态机复位
-            s_emRxState = emTpRxIdle;
-            s_usRxCurrentLen = 0U;
-            s_usRxTotalLen = 0U;
+			s_emRxState = emTpRxIdle;
+			s_usRxCurrentLen = 0U;
+			s_usRxTotalLen = 0U;
+			s_ucRxCompleteFlag = 0U;
 		}
 	}
 	// ================== 2. 发送超时处理 (N_Bs) ==================
@@ -249,11 +364,33 @@ void vCanTpMainFunction(void)
 	// ================== 3. 连续帧发送调度 ==================
     if (s_emTxState == emTpTxSendCF)
     {
-		uint8_t aucTxData[8] = {0};
+		// 如果距离上一次成功发送一帧 CF，已经超过 N_Cs 时间，说明总线严重故障
+        if ((HAL_GetTick() - s_ulTxCfTimestamp) >= CAN_TP_N_CS_MS)
+        {
+            // 强制中止发送，完整复位发送状态，避免残留长度/序号影响下一次传输
+            s_emTxState = emTpTxIdle;
+            s_usTxTotalLen = 0U;
+            s_usTxCurrentLen = 0U;
+            s_ucTxSn = 1U;
+            s_ucTxBlockSize = 0U;
+            s_ucTxBlockCount = 0U;
+            s_ucTxStmin = 0U;
+            s_ulTxTimestamp = 0U;
+            s_ulTxCfTimestamp = 0U;
+            return; // 退出本次任务
+        }
+		// 未用字节统一填 0x55
+		uint8_t aucTxData[8] = {0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55};
 		
-        // 1. 检查邮箱是否有空位 (为了保持分层，请在 can_device.c 封装一个查空闲邮箱的接口，或者直接调用 HAL 库)
+        // 1. 检查邮箱是否有空位 
         if (ucDeviceCan_GetTxMailboxFreeLevel() > 0U)
         {
+			// 检查距离上一帧发送是否已经满足 STmin 的最小间隔
+			if ((HAL_GetTick() - s_ulTxCfTimestamp) < s_ucTxStmin)
+            {
+                return; // 时间没到，直接退出，等下一次主循环
+            }
+			
             // 2. 计算剩余长度和本次要发送的长度（最多7字节）
             uint16_t usRemaining = s_usTxTotalLen - s_usTxCurrentLen;
 			uint8_t ucBytesToSend = 0U;
@@ -275,29 +412,52 @@ void vCanTpMainFunction(void)
             }
             // 5. 设置 stTxMsg 并调用 ucDeviceCan_Transmit 发送
             stCanTxParamTdf stTxMsg_CF = {
-                .ulID    = CAN_ID_DIAG_RESP,  // 诊断仪id
+                .ulID    = CAN_ID_DIAG_RESP,  		// 诊断仪id
                 .ucDLC   = 8,
                 .pucData = aucTxData,
-                .ulIDE   = CAN_ID_STD,       // 标准帧
-                .ulRTR   = CAN_RTR_DATA,     // 数据帧
+                .ulIDE   = CAN_ID_STD,       		// 标准帧
+                .ulRTR   = CAN_RTR_DATA,     		// 数据帧
             };
-            ucDeviceCan_Transmit(&stTxMsg_CF);
-            // 6. 发送成功后：更新已发送长度、序列号自增并回绕、判断是否发完(切回 Idle)
-			s_usTxCurrentLen = s_usTxCurrentLen + ucBytesToSend;
-			s_ucTxSn++;
-			if (s_ucTxSn > 15U)
+			
+            
+			if (ucDeviceCan_Transmit(&stTxMsg_CF) == 0U)
 			{
-				s_ucTxSn = 0U;
+                // 【核心修改 2：使用 s_ulTxCfTimestamp】
+                // 发送成功，记录当前发送时刻，用于下一次 STmin 计算
+                s_ulTxCfTimestamp = HAL_GetTick();
+
+                // 更新已发送长度
+				s_usTxCurrentLen = s_usTxCurrentLen + ucBytesToSend;
+                
+                // 序列号自增并回绕
+				s_ucTxSn++;
+				if (s_ucTxSn > 15U)
+				{
+					s_ucTxSn = 0U;
+				}
+                
+                // 【核心修改 3：使用 s_ucTxBlockCount】
+                // 当前块内已发送的帧数加 1
+                s_ucTxBlockCount++; 
+				
+                // 若已发送长度达到总长度，说明全部发送完毕
+				if (s_usTxCurrentLen >= s_usTxTotalLen)
+				{
+					s_emTxState = emTpTxIdle;
+				}
+                // 【核心修改 4：使用 s_ucTxBlockSize 和 s_ucTxBlockCount】
+                // 如果对方规定了 BS > 0，且我们当前块已经发满了 BS 帧
+                else if ((s_ucTxBlockSize > 0U) && (s_ucTxBlockCount >= s_ucTxBlockSize))
+                {
+                    // 必须停下来，退回到等待 FC 的状态
+                    s_emTxState = emTpTxWaitFC;
+                    // 重启 N_Bs 超时计时器，等待对方发来下一个流控帧
+                    s_ulTxTimestamp = HAL_GetTick(); 
+                }
 			}
-			// 若已发送长度达到总长度，说明全部发送完毕
-            if (s_usTxCurrentLen >= s_usTxTotalLen)
-            {
-                s_emTxState = emTpTxIdle;
-            }
         }
     }
 }
-
 
 /**
  * @brief   发送长数据函数
@@ -331,7 +491,7 @@ uint8_t ucCanTpTransmit(const uint8_t *pucData, uint16_t usLen)
 		.ucDLC   = 8U,						//统一在此处设置 DLC 为 8
     };
     
-    uint8_t aucTxData[8] = {0};
+    uint8_t aucTxData[8] = {0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55};
     stTxMsg.pucData = aucTxData;
 
     if (usLen <= 7U) 
@@ -401,4 +561,45 @@ uint8_t ucCanTpTransmit(const uint8_t *pucData, uint16_t usLen)
     }
 }
 
+/**
+ * @brief 内部私有函数：强制清理收发状态机及所有相关变量
+ */
+static void vCanTpResetState(void)
+{
+    // 清理接收端
+    s_emRxState = emTpRxIdle;
+    s_usRxCurrentLen = 0U;
+    s_usRxTotalLen = 0U;
+    s_ulRxTimestamp = 0U;
+    s_ucRxCompleteFlag = 0U;
+    s_ucExpectedSn = 0U;
 
+    // 清理发送端
+    s_emTxState = emTpTxIdle;
+    s_usTxTotalLen = 0U;
+    s_usTxCurrentLen = 0U;
+    s_ucTxSn = 1U;
+    s_ulTxTimestamp = 0U;
+    
+    // 清理流控参数（如果你添加了完整的流控）
+    s_ucTxBlockSize = 0U;
+    s_ucTxBlockCount = 0U;
+    s_ucTxStmin = 0U;
+    s_ulTxCfTimestamp = 0U;
+}
+
+/**
+ * @brief   ISO-TP 模块初始化（在 vCanAppInit 中调用）
+ */
+void vCanTpInit(void)
+{
+    vCanTpResetState();
+}
+
+/**
+ * @brief   ISO-TP 传输中止（在 Bus-Off 恢复后调用）
+ */
+void vCanTpAbort(void)
+{
+    vCanTpResetState();
+}

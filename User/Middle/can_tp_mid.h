@@ -54,10 +54,21 @@ uint8_t ucCanTpTransmit(const uint8_t *pucData, uint16_t usLen);
 
 /**
  * @brief   应用层获取接收到的完整数据
- * @param   pucBuf 接收数据的缓冲区
- * @param   pusLen 返回实际接收到的数据长度
- * @retval  1U 表示成功取到完整数据，0U 表示当前没有完整数据
+ * @param   pucBuf   接收数据的缓冲区
+ * @param   usMaxLen 调用方缓冲区容量（字节），必须不小于实际报文长度
+ * @param   pusLen   返回实际接收到的数据长度
+ * @retval  1U 表示成功取到完整数据，0U 表示当前没有完整数据、参数错误或缓冲区不足
+ * @note    缓冲区不足时丢弃当前完整报文，调用方应保证容量不小于 CAN_TP_RX_BUF_SIZE
  */
-uint8_t ucCanTpGetMessage(uint8_t *pucBuf, uint16_t *pusLen);
+uint8_t ucCanTpGetMessage(uint8_t *pucBuf, uint16_t usMaxLen, uint16_t *pusLen);
 
+/**
+ * @brief   ISO-TP 模块初始化
+ */
+void vCanTpInit(void);
+
+/**
+ * @brief   ISO-TP 传输中止（用于 Bus-Off 恢复后强制复位状态）
+ */
+void vCanTpAbort(void);
 #endif /* __CAN_TP_MID_H */

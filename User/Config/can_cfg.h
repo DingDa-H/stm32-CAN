@@ -49,4 +49,5 @@ extern const stCanTimeoutConfigTdf CanTimeoutConfigList[CAN_TIMEOUT_MONITOR_NUM]
 #define CAN_TP_RX_BUF_SIZE       64U           // 接收重组缓冲区大小（最多收 64 字节）
 #define CAN_TP_N_CR_MS           1000U         // 接收连续帧超时 (N_Cr)
 #define CAN_TP_N_BS_MS           1000U         // 等待流控帧超时 (N_Bs)
+#define CAN_TP_N_CS_MS           1000U		   // 发送连续帧过程中，相邻两帧之间的最大允许发送间隔
 #endif /* __CAN_CFG_H */
