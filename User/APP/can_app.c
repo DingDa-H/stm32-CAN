@@ -9,10 +9,16 @@
 #include <stdio.h>
 #include "adc_device.h"
 #include "can_timeout_mid.h"
+#include "can_tp_mid.h"
 // 业务层发送缓存（与测试层隔离开）：三类发送帧各用独立缓冲，Tim/Tri/Req 各自递增、互不影响
 static uint8_t s_aucAppTxData_Timing[8]  = {0x11, 0x22, 0x33, 0x44};
 static uint8_t s_aucAppTxData_Trigger[8] = {0x11, 0x22, 0x33, 0x44};
 static uint8_t s_aucAppTxData_Request[8] = {0x11, 0x22, 0x33, 0x44};
+
+// 接收诊断报文的数据
+uint8_t aucDiagBuf[64];
+// 接收诊断报文的总长度
+uint16_t usDiagLen = 0U;
 
 // 触发发送标志位
 static uint8_t s_ucTriggerFlag;
@@ -314,10 +320,12 @@ void vCanAppReceiverTask(void)
 	vOledWriteStringToBuffer(6,24,(uint8_t*)"Req:",emOledFontSize_6x12,emOledPixelShowMode_Positive,OLED);
 	vOledWriteStringToBuffer(6,48,(uint8_t*)"Adc:",emOledFontSize_6x12,emOledPixelShowMode_Positive,OLED);
 	
+	//从接收队列里面取数据给stFrame、并且判断是否有数据
 	while (ucDeviceCan_ReadRxFrame(&stFrame) == 1U)
 	{
 		if(stFrame.stHeader.RTR == CAN_RTR_DATA)
 		{
+			// ---- 被监控的定时发送 ID 用于体现超时监控 ----
 			if(stFrame.stHeader.IDE == CAN_ID_EXT && stFrame.stHeader.ExtId == CAN_ID_TIMING_MSG)
 			{
 				vCanTimeoutUpdate(CAN_ID_TIMING_MSG);
@@ -332,7 +340,9 @@ void vCanAppReceiverTask(void)
 				vOledWriteHexToBuffer(30,24,stFrame.aucData,stFrame.stHeader.DLC,emOledFontSize_6x12,emOledPixelShowMode_Positive,OLED);
 			}
 			// ---- 解析 0x400 ADC 报文 ----
-			if (stFrame.stHeader.IDE == CAN_ID_STD && stFrame.stHeader.StdId == CAN_ID_ADC_MSG)
+			if (stFrame.stHeader.IDE == CAN_ID_STD && 
+				stFrame.stHeader.StdId == CAN_ID_ADC_MSG && 
+				stFrame.stHeader.RTR == CAN_RTR_DATA)  
 			{
 				if (stFrame.stHeader.DLC >= 2U)                      /* 先校验长度再取值 */
 				{
@@ -344,6 +354,14 @@ void vCanAppReceiverTask(void)
 					snprintf(acAdcLine, sizeof(acAdcLine), "%5u", usVal);
 					vOledWriteStringToBuffer(30, 48, (uint8_t*)acAdcLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
 				}
+			}
+			// ---------------------------------
+			// ---- 接收 UDS 报文 ----
+			// 确保是数据帧，且 ID 为诊断请求 ID
+			if (stFrame.stHeader.RTR == CAN_RTR_DATA && stFrame.stHeader.StdId == CAN_ID_DIAG_REQ)
+			{
+				// 将原始 CAN 帧传递给 ISO-TP 中间件进行拆包处理
+				vCanTpRxIndication(&stFrame); 
 			}
 			// ---------------------------------
 		}

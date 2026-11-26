@@ -64,7 +64,14 @@ void vCanDeviceInit(const CAN_FilterTypeDef *pstFilter)
 }
 
 
-
+/**
+ * @brief   获取当前 CAN 硬件发送邮箱的空闲数量
+ * @retval  空闲邮箱的数量 (范围 0 ~ 3)
+ */
+uint8_t ucDeviceCan_GetTxMailboxFreeLevel(void)
+{
+	return (uint8_t)HAL_CAN_GetTxMailboxesFreeLevel(&hcan);
+}
 /**
  * @brief   查询当前空闲邮箱数量函数
  * @note	用于轮询是否接收到数据，接收到返回1
@@ -140,7 +147,7 @@ void vDeviceCan_ClearBusOffFlag(void)
 /**
  * @brief 		CAN 接收帧出队
  * @param 		pstFrame 应用层传入的空结构体指针，用于接收出队的数据
-* @retval 		1U 表示队列不为空， 0U 表示队列为空
+ * @retval 		1U 表示队列不为空， 0U 表示队列为空
  * @note 		非阻塞接口。从硬件接收环形队列中取出最旧的一帧，
  * 				通过指针直接将数据拷贝给应用层，并推进读指针（Tail）。
  */

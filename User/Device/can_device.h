@@ -46,7 +46,8 @@ void vDeviceCan_ClearBusOffFlag(void);
 
 // 新增：获取 Bus-Off 时esr里的信息
 void vCanDeviceGetBusOffSnapshot(Can_BusOffSnapshotTypeDef *pstSnapshot);
-
+// 返回当前 CAN 硬件发送邮箱的空闲数量
+uint8_t ucDeviceCan_GetTxMailboxFreeLevel(void);
 
 uint8_t ucCanDevice_ExitInitMode(void);
 uint8_t ucCanDevice_EnterInitMode(void);

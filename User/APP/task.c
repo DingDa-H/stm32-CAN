@@ -9,7 +9,7 @@
 #include "can_app.h"
 #include "can_sm_mid.h"
 #include "can_timeout_mid.h"
-
+#include "can_tp_mid.h"
 
 /**
  * @brief 		OLED初始化函数
@@ -81,6 +81,7 @@ void vtask(void)
 	vCanSmMainFunction();     		// 统一处理 Bus-Off 监控与恢复
 	
 	vCanTimeoutTask();				// 报文超时监控任务
+	vCanTpMainFunction();			// ISO-TP 诊断处理周期任务
 
 #if (CAN_NODE_ROLE == CAN_NODE_SENDER)
     vCanAppSenderTask();

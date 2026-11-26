@@ -14,7 +14,8 @@ const uint32_t CanSMBorTimeTxEnsured = 300U;
 /* ============ 报文超时监控表（只读配置，与 can_timeout_mid.c 的运行状态一一对应） ============ */
 const stCanTimeoutConfigTdf CanTimeoutConfigList[CAN_TIMEOUT_MONITOR_NUM] =
 {
-    { CAN_ID_TIMING_MSG, CAN_TIMEOUT_TIMING_MS },   // 周期报文 0x0789AB0F
+    { CAN_ID_TIMING_MSG, CAN_TIMEOUT_TIMING_MS },   // 周期报文 0x0789AB0F（对应的就是定时发送）
 	{ CAN_ID_ADC_MSG,    CAN_TIMEOUT_ADC_MS },		// 监控adc 0x400
 
 };
+
