@@ -153,6 +153,10 @@ void vCanAppInit(void)
 #endif
 	//初始化需要监控的报文列表
 	vCanTimeoutInit();
+	
+	//系统上电先清空一次 ISO-TP 状态
+	vCanTpInit();		
+	
     // 调用底层初始化，把算好的结构体传过去
     vCanDeviceInit(&stFilter);
 }
@@ -163,7 +167,15 @@ void vCanAppInit(void)
 void vCanAppSenderTask(void)
 {
 	// 用于接收 队列的数据
-	stCanRxFrameTdf stFrame; 	
+	stCanRxFrameTdf stFrame;
+	
+	// ---- 定义测试用的 20 字节长数据	----
+    static const uint8_t c_aucTpTestData[20] = {
+        0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
+        0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29
+    };
+	// ---- 定义测试用的 20 字节长数据	----
+	
 #if (CAN_TEST_PROFILE == CAN_TEST_ALL_PASS)
 	// 1. 定时发送
 	if(ucTimDeviceGetFlag())
@@ -208,23 +220,31 @@ void vCanAppSenderTask(void)
 	emButEventTdf emEventUp = emBtnGetCurEvent(BUTTON_UP);
 	if (emEventUp == emBtnEvent_Click)
 	{
+		// 触发发送 20 字节的测试数据
+        if (ucCanTpTransmit(CAN_ID_DIAG_REQ, c_aucTpTestData, 20) == 0U)
+        {
+			 // 放在第一行右侧 (x=30, y=0)，覆盖原位置
+            vOledWriteStringToBuffer(30, 0, (uint8_t*)"TP Tx Start ", emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+            vOledRefreshFromBuffer(OLED);
+        }
+        vBtnEventClear(BUTTON_UP);
 		/* 数据只在事件到达时自增一次，失败重发的是同一帧 */
-		s_aucAppTxData_Trigger[0]++;
-		s_aucAppTxData_Trigger[1]++;
-		s_aucAppTxData_Trigger[2]++;
-		s_aucAppTxData_Trigger[3]++;
-		s_ucTriggerFlag = 2U;			/* 2 = 数据已备好，待发送 */
-		vBtnEventClear(BUTTON_UP);
+//		s_aucAppTxData_Trigger[0]++;
+//		s_aucAppTxData_Trigger[1]++;
+//		s_aucAppTxData_Trigger[2]++;
+//		s_aucAppTxData_Trigger[3]++;
+//		s_ucTriggerFlag = 2U;			/* 2 = 数据已备好，待发送 */
+//		vBtnEventClear(BUTTON_UP);
 	}
-	if(s_ucTriggerFlag == 2U)
-	{
-		if (ucDeviceCan_Transmit(&stTxMsg_Trigger) == 0U)
-		{
-			s_ucTriggerFlag = 0U;
-			vOledWriteHexToBuffer(30,36,stTxMsg_Trigger.pucData,stTxMsg_Trigger.ucDLC,emOledFontSize_6x12,emOledPixelShowMode_Positive,OLED);
-			vOledRefreshFromBuffer(OLED);
-		}
-	}
+//	if(s_ucTriggerFlag == 2U)
+//	{
+//		if (ucDeviceCan_Transmit(&stTxMsg_Trigger) == 0U)
+//		{
+//			s_ucTriggerFlag = 0U;
+//			vOledWriteHexToBuffer(30,36,stTxMsg_Trigger.pucData,stTxMsg_Trigger.ucDLC,emOledFontSize_6x12,emOledPixelShowMode_Positive,OLED);
+//			vOledRefreshFromBuffer(OLED);
+//		}
+//	}
 	
 	// 3. 请求接收处理
 	while(ucDeviceCan_ReadRxFrame(&stFrame) == 1U)		// == 1表示队列里面有数据
@@ -239,7 +259,29 @@ void vCanAppSenderTask(void)
 		{
 			s_ucRequestFlag = 1;
 		}
+		// 接收 0x7E8 回显的 ISO-TP 数据（连续帧/流控帧等）
+		if (stFrame.stHeader.IDE == CAN_ID_STD && stFrame.stHeader.StdId == CAN_ID_DIAG_RESP)
+        {
+            vCanTpRxIndication(&stFrame);
+        }
 	}
+	
+	// ---- 提取 ISO-TP 完整的回显数据	----
+    uint8_t ucDiagRxBuf[64];
+    uint16_t usDiagRxLen = 0U;
+    
+    if (ucCanTpGetMessage(ucDiagRxBuf, sizeof(ucDiagRxBuf), &usDiagRxLen) == 1U)
+    {
+        // 收到完整的回显数据，在第一行右侧显示收到的长度
+        char acLine[24];
+        snprintf(acLine, sizeof(acLine), "Echo: %u    ", usDiagRxLen);
+        vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+        vOledRefreshFromBuffer(OLED); // 确保立刻刷到屏幕上
+    }
+
+    vOledRefreshFromBuffer(OLED);
+	// ---- 提取 ISO-TP 完整的回显数据	----
+	
 	if (s_ucRequestFlag == 1U)			/* 1 = 收到请求，数据尚未准备 */
 	{
 		s_aucAppTxData_Request[0]++;
@@ -357,15 +399,30 @@ void vCanAppReceiverTask(void)
 			}
 			// ---------------------------------
 			// ---- 接收 UDS 报文 ----
-			// 确保是数据帧，且 ID 为诊断请求 ID
-			if (stFrame.stHeader.RTR == CAN_RTR_DATA && stFrame.stHeader.StdId == CAN_ID_DIAG_REQ)
+			// 0x7E0 标准数据帧交给 ISO-TP 中间件拆包；只能调用一次
+			if (stFrame.stHeader.IDE == CAN_ID_STD && stFrame.stHeader.StdId == CAN_ID_DIAG_REQ)
 			{
-				// 将原始 CAN 帧传递给 ISO-TP 中间件进行拆包处理
-				vCanTpRxIndication(&stFrame); 
+				vCanTpRxIndication(&stFrame);
 			}
 			// ---------------------------------
 		}
 	}
+	
+	// 3. 提取完整的 ISO-TP 请求，并原样返回 (回显实验)
+    uint8_t ucDiagReqBuf[64];
+    uint16_t usDiagReqLen = 0U;
+	
+	if (ucCanTpGetMessage(ucDiagReqBuf, sizeof(ucDiagReqBuf), &usDiagReqLen) == 1U)
+    {
+        // 收到完整请求，原样发回给发送板 (Echo 测试)
+        ucCanTpTransmit(CAN_ID_DIAG_RESP, ucDiagReqBuf, usDiagReqLen);
+        
+        // 在接收板第一行右侧显示已收到长报文并回显
+        char acLine[24];
+        snprintf(acLine, sizeof(acLine), "TP Rx:%u    ", usDiagReqLen);
+        vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+    }
+	
 	if (ucCanTimeoutGetFlag(CAN_ID_TIMING_MSG) == 1U)
 	{
 		/* 超时标记写入 Tim 行数据区；恢复后 4 字节十六进制会完整覆盖 */

@@ -45,12 +45,11 @@ void vCanTpMainFunction(void);
 
 /**
  * @brief   应用层发送长数据接口
+ * @param   ulTxId  目标 CAN ID (请求用 0x7E0，响应用 0x7E8)
  * @param   pucData 要发送的数据首地址
  * @param   usLen   数据长度
- * @retval  0U 成功，1U 失败
- * @note    应用层回复 0x7E8 时调用，内部自动拆分为单帧或首帧+连续帧
  */
-uint8_t ucCanTpTransmit(const uint8_t *pucData, uint16_t usLen);
+uint8_t ucCanTpTransmit(uint32_t ulTxId, const uint8_t *pucData, uint16_t usLen);
 
 /**
  * @brief   应用层获取接收到的完整数据

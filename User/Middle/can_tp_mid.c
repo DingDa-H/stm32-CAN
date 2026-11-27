@@ -26,6 +26,9 @@ static uint8_t s_ucExpectedSn = 0U;
 
 /* ================== 发送端私有变量定义 ================== */
 
+// 记录本次长数据传输的目标 ID，用于连续帧调度
+static uint32_t s_ulTxTargetId = 0U;
+
 // 接收方要求的块大小（BS）
 static uint8_t s_ucTxBlockSize = 0U;
 
@@ -154,9 +157,13 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
             aucFcData[1] = 0x00; // BS (Block Size) = 0，表示允许发送方一口气把剩余数据全发过来
             aucFcData[2] = 0x00; // STmin = 0，表示连续帧之间的间隔时间最小为0ms
 
+			// 如果收到的是 REQ (0x7E0)，说明我是 ECU，流控帧用 RESP (0x7E8) 回
+            // 如果收到的是 RESP (0x7E8)，说明我是 Tester，流控帧用 REQ (0x7E0) 回
+            uint32_t ulFcTxId = (pstFrame->stHeader.StdId == CAN_ID_DIAG_REQ) ? CAN_ID_DIAG_RESP : CAN_ID_DIAG_REQ;
+			
             // 3. 构造发送参数结构体
             stCanTxParamTdf stTxMsg_FC = {
-                .ulID    = CAN_ID_DIAG_RESP, 	// 0x7E8
+                .ulID    = ulFcTxId, 			// 0x7E8
                 .ucDLC   = 8,
                 .pucData = aucFcData,
                 .ulIDE   = CAN_ID_STD,       	// 标准帧
@@ -412,7 +419,7 @@ void vCanTpMainFunction(void)
             }
             // 5. 设置 stTxMsg 并调用 ucDeviceCan_Transmit 发送
             stCanTxParamTdf stTxMsg_CF = {
-                .ulID    = CAN_ID_DIAG_RESP,  		// 诊断仪id
+                .ulID    = s_ulTxTargetId,  		// 诊断仪id
                 .ucDLC   = 8,
                 .pucData = aucTxData,
                 .ulIDE   = CAN_ID_STD,       		// 标准帧
@@ -422,7 +429,7 @@ void vCanTpMainFunction(void)
             
 			if (ucDeviceCan_Transmit(&stTxMsg_CF) == 0U)
 			{
-                // 【核心修改 2：使用 s_ulTxCfTimestamp】
+                
                 // 发送成功，记录当前发送时刻，用于下一次 STmin 计算
                 s_ulTxCfTimestamp = HAL_GetTick();
 
@@ -436,7 +443,6 @@ void vCanTpMainFunction(void)
 					s_ucTxSn = 0U;
 				}
                 
-                // 【核心修改 3：使用 s_ucTxBlockCount】
                 // 当前块内已发送的帧数加 1
                 s_ucTxBlockCount++; 
 				
@@ -445,7 +451,6 @@ void vCanTpMainFunction(void)
 				{
 					s_emTxState = emTpTxIdle;
 				}
-                // 【核心修改 4：使用 s_ucTxBlockSize 和 s_ucTxBlockCount】
                 // 如果对方规定了 BS > 0，且我们当前块已经发满了 BS 帧
                 else if ((s_ucTxBlockSize > 0U) && (s_ucTxBlockCount >= s_ucTxBlockSize))
                 {
@@ -461,13 +466,14 @@ void vCanTpMainFunction(void)
 
 /**
  * @brief   发送长数据函数
+ * @param   ulTxId  目标 CAN ID (请求用 0x7E0，响应用 0x7E8)
  * @param   pucData 指要发送的数据首地址	（UDS组装完成、准备下发的诊断载荷，不含N_PCI）
  * @param   usLen   数据长度			（诊断载荷字节长度）
  * @retval  0U 成功，1U 失败
  * @note    pucData对应的是数据本身，其中不包含填充字符、以及N_PCI（单帧、多帧的开头）
  * @note    UDS 长报文 → 拆成多个 CAN 帧（FF、CF）
  */
-uint8_t ucCanTpTransmit(const uint8_t *pucData, uint16_t usLen)
+uint8_t ucCanTpTransmit(uint32_t ulTxId, const uint8_t *pucData, uint16_t usLen)
 {
     // 1. 参数合法性检查与状态检查（若当前非空闲状态则拒绝请求）
     if (pucData == NULL || usLen == 0U || usLen > CAN_TP_RX_BUF_SIZE || s_emTxState != emTpTxIdle)
@@ -475,6 +481,8 @@ uint8_t ucCanTpTransmit(const uint8_t *pucData, uint16_t usLen)
         return 1U;
     }
 
+	s_ulTxTargetId = ulTxId; 				// 记录本次发送的目标 ID
+	
     // 2. 将应用层数据拷贝至内部发送缓冲区
     for (uint16_t i = 0U; i < usLen; i++)
     {
@@ -484,7 +492,7 @@ uint8_t ucCanTpTransmit(const uint8_t *pucData, uint16_t usLen)
     s_usTxCurrentLen = 0U;
 
     stCanTxParamTdf stTxMsg = {
-        .ulID    = CAN_ID_DIAG_RESP,		//板子回复 PC 的响应 ID
+        .ulID    = ulTxId,					//使用传入的 ID
         .ulIDE   = CAN_ID_STD,				//标准格式
         .ulRTR   = CAN_RTR_DATA,			//数据帧
         .pucData = NULL,					//数据为空

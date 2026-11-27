@@ -26,7 +26,6 @@
 #include "botton.h"
 #include "can_app.h"
 #include "adc_device.h"
-#include "can_tp_mid.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -107,7 +106,6 @@ int main(void)
     vOledInit();
     Button_Init();
 	vCanAppInit();
-	vCanTpInit();		//系统上电先清空一次 ISO-TP 状态
 	vAdcDeviceInit();
   /* USER CODE END 2 */
 
