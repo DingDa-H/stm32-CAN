@@ -42,3 +42,4 @@ stm32-can\task.o: ..\User\APP\can_app.h
 stm32-can\task.o: ../User/Middle/can_sm_mid.h
 stm32-can\task.o: ../User/Middle/can_timeout_mid.h
 stm32-can\task.o: ../User/Middle/can_tp_mid.h
+stm32-can\task.o: ../User/Middle/uds_mid.h

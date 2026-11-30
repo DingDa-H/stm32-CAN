@@ -59,7 +59,7 @@ static uint8_t s_ucTxSn = 1U;
 // 等待流控帧（FC）的超时时间戳
 static uint32_t s_ulTxTimestamp = 0U;
 /**
- * @brief 将接收到的底层 CAN 帧喂给 ISO-TP 状态机
+ * @brief 将接收到的底层 CAN 帧交给 ISO-TP 状态机
  * “组包（重组）”的函数
  *  can帧指的是诊断报文拆分后的一部分首帧、连续帧1、连续帧2
  */
@@ -105,7 +105,7 @@ void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
             s_usRxTotalLen = ucSfLen;
             s_ucRxCompleteFlag = 1U; // 标记：一帧发完了，应用层可以来拿了
 			
-			s_emRxState = emTpRxIdle; // <--- 【新增】强制复位状态机，防止上次未完成的接收干扰
+			s_emRxState = emTpRxIdle; // 强制复位状态机，防止上次未完成的接收干扰
             break;
 		}
         case 0x1: // ================= 首帧 (FF) =================

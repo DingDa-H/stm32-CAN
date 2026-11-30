@@ -785,6 +785,16 @@
               <FileType>5</FileType>
               <FilePath>..\User\APP\can_app.h</FilePath>
             </File>
+            <File>
+              <FileName>uds_app.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\APP\uds_app.c</FilePath>
+            </File>
+            <File>
+              <FileName>uds_app.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\APP\uds_app.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -875,6 +885,16 @@
               <FileType>5</FileType>
               <FilePath>..\User\Middle\can_tp_mid.h</FilePath>
             </File>
+            <File>
+              <FileName>uds_mid.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\Middle\uds_mid.c</FilePath>
+            </File>
+            <File>
+              <FileName>uds_mid.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\Middle\uds_mid.h</FilePath>
+            </File>
           </Files>
         </Group>
         <Group>
@@ -894,6 +914,16 @@
               <FileName>can_cfg.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\User\Config\can_cfg.h</FilePath>
+            </File>
+            <File>
+              <FileName>uds_cfg.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\Config\uds_cfg.c</FilePath>
+            </File>
+            <File>
+              <FileName>uds_cfg.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\Config\uds_cfg.h</FilePath>
             </File>
           </Files>
         </Group>

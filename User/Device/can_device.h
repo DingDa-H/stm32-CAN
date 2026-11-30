@@ -39,7 +39,18 @@ uint8_t ucDeviceCan_ReadRxFrame(stCanRxFrameTdf *pstFrame);
 uint32_t ulDeviceCan_GetRxOverflowCount(void);
 uint32_t ulDeviceCan_GetTxFailCount(void);
 
-void vCanDeviceInit(const CAN_FilterTypeDef *pstFilter);
+/**
+ * @brief   配置一个 CAN 硬件滤波器
+ * @param   pstFilter 滤波器配置结构体指针
+ * @retval  0=成功，1=失败（空指针或 HAL 配置失败）
+ */
+uint8_t vCanDeviceConfigFilter(const CAN_FilterTypeDef *pstFilter);
+
+/**
+ * @brief   启动 CAN 外设并开启接收/错误中断
+ * @retval  0=成功，1=失败（启动或中断使能失败）
+ */
+uint8_t vCanDeviceStart(void);
 
 uint8_t ucDeviceCan_GetBusOffFlag(void);
 void vDeviceCan_ClearBusOffFlag(void);

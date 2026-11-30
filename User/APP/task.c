@@ -10,7 +10,7 @@
 #include "can_sm_mid.h"
 #include "can_timeout_mid.h"
 #include "can_tp_mid.h"
-
+#include "uds_mid.h"   
 /**
  * @brief 		OLED初始化函数
  * @version 	
@@ -87,5 +87,6 @@ void vtask(void)
     vCanAppSenderTask();
 #else
     vCanAppReceiverTask();
+	vUdsMainFunction();				// 处理 UDS 业务服务分发
 #endif
 }

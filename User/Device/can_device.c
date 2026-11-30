@@ -46,21 +46,40 @@ uint8_t ucDeviceCan_Transmit(const stCanTxParamTdf *pstTxMsg)
 }
 
 
-
+/**
+ * @brief   配置 CAN 硬件滤波器
+ * @param   pstFilter 滤波器配置结构体指针
+ * @retval  0=成功，1=失败（空指针或 HAL 配置失败）
+ */
+uint8_t vCanDeviceConfigFilter(const CAN_FilterTypeDef *pstFilter)
+{
+    if (pstFilter == NULL)
+    {
+        return 1U;
+    }
+    if (HAL_CAN_ConfigFilter(&hcan, pstFilter) != HAL_OK)
+    {
+        return 1U;
+    }
+    return 0U;
+}
 
 /**
- * @brief 		can初始化函数
- * @version 	
- * @data 			
- * @note 		按 project.h 里的 CAN_TEST_PROFILE 配置滤波器、开启接收中断
+ * @brief   启动 CAN 外设并开启接收/错误中断
+ * @retval  0=成功，1=失败（启动或中断使能失败）
  */
-// can_device.c
-void vCanDeviceInit(const CAN_FilterTypeDef *pstFilter)
+uint8_t vCanDeviceStart(void)
 {
-    // 直接配底层
-    HAL_CAN_ConfigFilter(&hcan, pstFilter);
-    HAL_CAN_Start(&hcan);
-    HAL_CAN_ActivateNotification(&hcan, CAN_IT_RX_FIFO0_MSG_PENDING | CAN_IT_BUSOFF | CAN_IT_ERROR);
+    if (HAL_CAN_Start(&hcan) != HAL_OK)
+    {
+        return 1U;
+    }
+    if (HAL_CAN_ActivateNotification(&hcan,
+            CAN_IT_RX_FIFO0_MSG_PENDING | CAN_IT_BUSOFF | CAN_IT_ERROR) != HAL_OK)
+    {
+        return 1U;
+    }
+    return 0U;
 }
 
 

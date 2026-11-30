@@ -10,6 +10,8 @@
 #include "adc_device.h"
 #include "can_timeout_mid.h"
 #include "can_tp_mid.h"
+#include "uds_mid.h"   
+#include "main.h"
 // 业务层发送缓存（与测试层隔离开）：三类发送帧各用独立缓冲，Tim/Tri/Req 各自递增、互不影响
 static uint8_t s_aucAppTxData_Timing[8]  = {0x11, 0x22, 0x33, 0x44};
 static uint8_t s_aucAppTxData_Trigger[8] = {0x11, 0x22, 0x33, 0x44};
@@ -156,9 +158,42 @@ void vCanAppInit(void)
 	
 	//系统上电先清空一次 ISO-TP 状态
 	vCanTpInit();		
+	vUdsInit(); 
 	
-    // 调用底层初始化，把算好的结构体传过去
-    vCanDeviceInit(&stFilter);
+	// =========================================================
+    // 填充 Bank 1 结构体：专门放行诊断 ID (0x7E0 和 0x7E8)
+    // =========================================================
+    CAN_FilterTypeDef stDiagFilter = {0};
+    
+    stDiagFilter.FilterBank = 1;                          
+    stDiagFilter.FilterMode = CAN_FILTERMODE_IDLIST;      
+    stDiagFilter.FilterScale = CAN_FILTERSCALE_16BIT;     
+    stDiagFilter.FilterFIFOAssignment = CAN_FILTER_FIFO0; 
+    stDiagFilter.FilterActivation = ENABLE;               
+
+    stDiagFilter.FilterIdHigh = (CAN_ID_DIAG_REQ << 5) & 0xFFFF;
+    stDiagFilter.FilterIdLow  = (CAN_ID_DIAG_RESP << 5) & 0xFFFF;
+    stDiagFilter.FilterMaskIdHigh = 0;
+    stDiagFilter.FilterMaskIdLow  = 0;
+
+    // =========================================================
+    // 统一交给底层配置并启动
+    // =========================================================
+    // 配置 Bank 0
+    if (vCanDeviceConfigFilter(&stFilter) != 0U)
+    {
+        Error_Handler();
+    }
+    // 配置 Bank 1
+    if (vCanDeviceConfigFilter(&stDiagFilter) != 0U)
+    {
+        Error_Handler();
+    }
+    // 启动 CAN 外设
+    if (vCanDeviceStart() != 0U)
+    {
+        Error_Handler();
+    }
 }
 
 /**
@@ -169,12 +204,13 @@ void vCanAppSenderTask(void)
 	// 用于接收 队列的数据
 	stCanRxFrameTdf stFrame;
 	
-	// ---- 定义测试用的 20 字节长数据	----
+#if 0
+	/* TP 回显测试已通过，测试数据保留备查 */
     static const uint8_t c_aucTpTestData[20] = {
         0x10, 0x11, 0x12, 0x13, 0x14, 0x15, 0x16, 0x17, 0x18, 0x19,
         0x20, 0x21, 0x22, 0x23, 0x24, 0x25, 0x26, 0x27, 0x28, 0x29
     };
-	// ---- 定义测试用的 20 字节长数据	----
+#endif
 	
 #if (CAN_TEST_PROFILE == CAN_TEST_ALL_PASS)
 	// 1. 定时发送
@@ -220,31 +256,45 @@ void vCanAppSenderTask(void)
 	emButEventTdf emEventUp = emBtnGetCurEvent(BUTTON_UP);
 	if (emEventUp == emBtnEvent_Click)
 	{
-		// 触发发送 20 字节的测试数据
+#if 0
+		/* TP 回显测试已通过，保留代码备查 */
         if (ucCanTpTransmit(CAN_ID_DIAG_REQ, c_aucTpTestData, 20) == 0U)
         {
 			 // 放在第一行右侧 (x=30, y=0)，覆盖原位置
             vOledWriteStringToBuffer(30, 0, (uint8_t*)"TP Tx Start ", emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
             vOledRefreshFromBuffer(OLED);
         }
-        vBtnEventClear(BUTTON_UP);
+#endif
+		
+		// 构造单帧 0x3E 00 请求 (ID: 0x7E0)
+        stCanTxParamTdf stDiagReq;
+        uint8_t test_3E_data[8] = {0x02, 0x3E, 0x00, 0x55, 0x55, 0x55, 0x55, 0x55};
+        
+        stDiagReq.ulID = CAN_ID_DIAG_REQ;    // 0x7E0
+        stDiagReq.ucDLC = 8;
+        stDiagReq.pucData = test_3E_data;
+        stDiagReq.ulIDE = CAN_ID_STD;
+        stDiagReq.ulRTR = CAN_RTR_DATA;
+        
+        ucDeviceCan_Transmit(&stDiagReq);    // 发出请求
+		
 		/* 数据只在事件到达时自增一次，失败重发的是同一帧 */
 //		s_aucAppTxData_Trigger[0]++;
 //		s_aucAppTxData_Trigger[1]++;
 //		s_aucAppTxData_Trigger[2]++;
 //		s_aucAppTxData_Trigger[3]++;
 //		s_ucTriggerFlag = 2U;			/* 2 = 数据已备好，待发送 */
-//		vBtnEventClear(BUTTON_UP);
+		vBtnEventClear(BUTTON_UP);
 	}
-//	if(s_ucTriggerFlag == 2U)
-//	{
-//		if (ucDeviceCan_Transmit(&stTxMsg_Trigger) == 0U)
-//		{
-//			s_ucTriggerFlag = 0U;
-//			vOledWriteHexToBuffer(30,36,stTxMsg_Trigger.pucData,stTxMsg_Trigger.ucDLC,emOledFontSize_6x12,emOledPixelShowMode_Positive,OLED);
-//			vOledRefreshFromBuffer(OLED);
-//		}
-//	}
+	if(s_ucTriggerFlag == 2U)
+	{
+		if (ucDeviceCan_Transmit(&stTxMsg_Trigger) == 0U)
+		{
+			s_ucTriggerFlag = 0U;
+			vOledWriteHexToBuffer(30,36,stTxMsg_Trigger.pucData,stTxMsg_Trigger.ucDLC,emOledFontSize_6x12,emOledPixelShowMode_Positive,OLED);
+			vOledRefreshFromBuffer(OLED);
+		}
+	}
 	
 	// 3. 请求接收处理
 	while(ucDeviceCan_ReadRxFrame(&stFrame) == 1U)		// == 1表示队列里面有数据
@@ -259,14 +309,15 @@ void vCanAppSenderTask(void)
 		{
 			s_ucRequestFlag = 1;
 		}
-		// 接收 0x7E8 回显的 ISO-TP 数据（连续帧/流控帧等）
+		// UDS 响应入口：0x7E8 的 ISO-TP 报文交给 CanTp
 		if (stFrame.stHeader.IDE == CAN_ID_STD && stFrame.stHeader.StdId == CAN_ID_DIAG_RESP)
         {
             vCanTpRxIndication(&stFrame);
         }
 	}
 	
-	// ---- 提取 ISO-TP 完整的回显数据	----
+#if 1
+	// ---- 提取 ISO-TP 完整的回显数据（回显测试已通过，保留备查）----
     uint8_t ucDiagRxBuf[64];
     uint16_t usDiagRxLen = 0U;
     
@@ -278,9 +329,9 @@ void vCanAppSenderTask(void)
         vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
         vOledRefreshFromBuffer(OLED); // 确保立刻刷到屏幕上
     }
+#endif
 
     vOledRefreshFromBuffer(OLED);
-	// ---- 提取 ISO-TP 完整的回显数据	----
 	
 	if (s_ucRequestFlag == 1U)			/* 1 = 收到请求，数据尚未准备 */
 	{
@@ -408,7 +459,8 @@ void vCanAppReceiverTask(void)
 		}
 	}
 	
-	// 3. 提取完整的 ISO-TP 请求，并原样返回 (回显实验)
+#if 0
+	// 3. 提取完整的 ISO-TP 请求，并原样返回（回显测试已通过，保留备查）
     uint8_t ucDiagReqBuf[64];
     uint16_t usDiagReqLen = 0U;
 	
@@ -422,6 +474,7 @@ void vCanAppReceiverTask(void)
         snprintf(acLine, sizeof(acLine), "TP Rx:%u    ", usDiagReqLen);
         vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
     }
+#endif
 	
 	if (ucCanTimeoutGetFlag(CAN_ID_TIMING_MSG) == 1U)
 	{

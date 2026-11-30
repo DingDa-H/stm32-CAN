@@ -1,0 +1,24 @@
+/**
+ * @brief 		UDS（ISO-14229）中间件服务层
+ * @version 	DingDa-H	
+ * @data 		20261130	
+ * @note 		实现 UDS 服务分发、会话管理（S3 定时器）与安全访问控制
+ * @note 		独立于具体业务，向下调用 ISO-TP 接口，向上调用 APP 层业务回调
+ */
+#ifndef __UDS_MID_H
+#define __UDS_MID_H
+
+#include <stdint.h>
+
+/**
+ * @brief  UDS 模块初始化
+ */
+void vUdsInit(void);
+
+/**
+ * @brief  UDS 周期任务（处理 S3 超时等）
+ * @note   放在主循环 vtask 中调用
+ */
+void vUdsMainFunction(void);
+
+#endif
