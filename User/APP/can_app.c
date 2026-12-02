@@ -267,11 +267,11 @@ void vCanAppSenderTask(void)
 #endif
 		// 构造单帧 0x10 03 请求 (ID: 0x7E0)
 		stCanTxParamTdf stDiagReq;
-        uint8_t test_10_data[8] = {0x02, 0x10, 0x03, 0x55, 0x55, 0x55, 0x55, 0x55};
-        
+		uint8_t test_22_data[8] = {0x03, 0x22, 0xF1, 0x90, 0x55, 0x55, 0x55, 0x55}; // 读 VIN 码
+		
         stDiagReq.ulID = CAN_ID_DIAG_REQ;    // 0x7E0
         stDiagReq.ucDLC = 8;
-        stDiagReq.pucData = test_10_data;
+        stDiagReq.pucData = test_22_data;	 // 发送数据缓冲区指针
         stDiagReq.ulIDE = CAN_ID_STD;
         stDiagReq.ulRTR = CAN_RTR_DATA;
         

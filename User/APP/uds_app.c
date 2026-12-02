@@ -105,7 +105,89 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
                 return 6U;
             }
             break;
+		case UDS_SID_READ_DATA_BY_ID: // 0x22 服务
+        {
+            // 1. 长度校验：必须是 3 字节 (SID + DID_H + DID_L)
+            if (usReqLen != 3U)
+            {
+                return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
+            }
 
+            // 2. 提取 DID
+            uint16_t usDid = ((uint16_t)pucReqData[1] << 8) | pucReqData[2];
+
+            // 3. 填充肯定响应的前三个字节
+            pucRespData[0] = (uint8_t)(ucSid + 0x40U); // 0x62
+            pucRespData[1] = pucReqData[1];
+            pucRespData[2] = pucReqData[2];
+            
+            uint16_t usDataLen = 0U;
+
+            // 4. 根据 DID 查找数据
+            switch (usDid)
+            {
+                case UDS_DID_VIN:
+                {
+                    // 模拟一个 17 字节的 VIN 码
+                     const uint8_t c_aucVin[17] = {
+                        'L', 'S', 'V', '1', '2', '3', '4', '5', '6', '7', 
+                        '8', '9', '0', 'A', 'B', 'C', 'D' // 你原来的 'E' 被挤掉了，请换成你需要的第 17 个字符
+                    };
+					 // 判断 usRespMaxLen 是否足够大 (3 + 17 = 20)。
+					 if (usRespMaxLen >= 20U)
+					 {
+						 // 用 for 循环把 c_aucVin 拷贝到 &pucRespData[3] 的位置，usDataLen = 17。
+						 for (uint16_t i = 0U; i < 17U; i++)
+						 {
+							 pucRespData[i + 3U] = c_aucVin[i];
+							 usDataLen++;
+						 }
+					 }                    
+                    break;
+                }
+                case UDS_DID_SOFTWARE_VER:
+                {
+                    // 模拟一个 10 字节的软件版本
+                    const uint8_t c_aucSwVer[10] = {
+                        'V', '1', '.', '0', '.', '0', '.', '0', '0', '1'
+                    };
+					// 判断 usRespMaxLen 是否足够大 (3 + 10 = 13)。
+					if (usRespMaxLen >= 13U)
+					 {
+						 // 用 for 循环把 c_aucVin 拷贝到 &pucRespData[3] 的位置，usDataLen = 17。
+						 for (uint16_t i = 0U; i < 10U; i++)
+						 {
+							 pucRespData[i + 3U] = c_aucSwVer[i];
+							 usDataLen++;
+						 }
+					 }
+                    
+                    break;
+                }
+                case UDS_DID_SESSION:
+                {
+                    // 读取当前会话状态 (1字节)
+                    // 如果够大，把 ucUdsGetSession() 的返回值放入 pucRespData[3]，usDataLen = 1。
+					// 判断 usRespMaxLen 是否足够大 (3 + 1 = 4)。
+					if (usRespMaxLen >= 4U)
+					 {
+						 pucRespData[3] = ucUdsGetSession();
+						 usDataLen = 1U;
+					 }
+                    break;
+                }
+                default:
+                    // DID 不支持
+                    return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUEST_OUT_OF_RANGE, pucRespData, usRespMaxLen);
+            }
+
+            // 5. 如果成功拷贝了数据，返回总长度 (头 3 字节 + 数据长度)
+            if (usDataLen > 0U)
+            {
+                return (uint16_t)(3U + usDataLen);
+            }
+            break;
+        }
         default:
             return vUdsBuildNegativeResponse(ucSid, UDS_NRC_SERVICE_NOT_SUPPORTED, pucRespData, usRespMaxLen);
     }
