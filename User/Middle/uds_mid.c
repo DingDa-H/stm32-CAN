@@ -65,3 +65,21 @@ void vUdsMainFunction(void)
 	}
     
 }
+
+/**
+ * @brief   获取当前 UDS 会话状态
+ * @retval  当前会话类型
+ */
+uint8_t ucUdsGetSession(void)
+{
+    return s_ucCurrentSession;
+}
+
+/**
+ * @brief   设置当前 UDS 会话状态
+ * @param   ucSession 目标会话类型
+ */
+void vUdsSetSession(uint8_t ucSession)
+{
+    s_ucCurrentSession = ucSession;
+}

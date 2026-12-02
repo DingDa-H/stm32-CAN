@@ -265,14 +265,13 @@ void vCanAppSenderTask(void)
             vOledRefreshFromBuffer(OLED);
         }
 #endif
-		
-		// 构造单帧 0x3E 00 请求 (ID: 0x7E0)
-        stCanTxParamTdf stDiagReq;
-        uint8_t test_3E_data[8] = {0x02, 0x3E, 0x00, 0x55, 0x55, 0x55, 0x55, 0x55};
+		// 构造单帧 0x10 03 请求 (ID: 0x7E0)
+		stCanTxParamTdf stDiagReq;
+        uint8_t test_10_data[8] = {0x02, 0x10, 0x03, 0x55, 0x55, 0x55, 0x55, 0x55};
         
         stDiagReq.ulID = CAN_ID_DIAG_REQ;    // 0x7E0
         stDiagReq.ucDLC = 8;
-        stDiagReq.pucData = test_3E_data;
+        stDiagReq.pucData = test_10_data;
         stDiagReq.ulIDE = CAN_ID_STD;
         stDiagReq.ulRTR = CAN_RTR_DATA;
         

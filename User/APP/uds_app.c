@@ -1,5 +1,6 @@
 #include "uds_app.h"
 #include "uds_cfg.h"
+#include "uds_mid.h"
 #include <string.h>
 
 /**
@@ -62,6 +63,46 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
                 pucRespData[0] = (uint8_t)(ucSid + 0x40U); // 0x3E + 0x40 = 0x7E
                 pucRespData[1] = pucReqData[1];
                 return 2U;
+            }
+            break;
+		case UDS_SID_DIAG_SESSION: // 0x10 服务
+            // 1. 长度校验：必须是 2 字节 (SID + 子功能)
+            if (usReqLen != 2U)
+            {
+                return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
+            }
+			// 提取子功能、& 0x7F是为了忽略抑制肯定响应位 0x80
+            uint8_t subFunc = pucReqData[1] & 0x7F;
+
+           
+			//判断是什么子功能
+			if (subFunc == UDS_SESSION_DEFAULT || 
+				subFunc == UDS_SESSION_PROGRAMMING || 
+				subFunc == UDS_SESSION_EXTENDED)
+			{
+				vUdsSetSession(subFunc);
+			}
+			//不符合上述则子功能不支持
+			else
+			{
+				return vUdsBuildNegativeResponse(ucSid, UDS_NRC_SUB_FUNC_NOT_SUPPORTED, pucRespData, usRespMaxLen);
+			}
+			
+			// 抑制肯定响应位校验：如果是 0x80，则不回复
+            if ((pucReqData[1] & 0x80U) != 0U)
+            {
+                return 0U; // 不发送响应
+            }
+            // 组装肯定响应 (长度 6)
+            if (usRespMaxLen >= 6U)
+            {
+                pucRespData[0] = (uint8_t)(ucSid + 0x40U); 	// 0x50
+                pucRespData[1] = subFunc;                	// 子功能 (0x01/0x02/0x03)
+                pucRespData[2] = 0x00;                     	// P2 高字节
+                pucRespData[3] = 0x32;                     	// P2 低字节 (50ms)
+                pucRespData[4] = 0x01;                     	// P2* 高字节
+                pucRespData[5] = 0xF4;                     	// P2* 低字节 (5000ms)
+                return 6U;
             }
             break;
 

@@ -21,4 +21,6 @@ void vUdsInit(void);
  */
 void vUdsMainFunction(void);
 
+uint8_t ucUdsGetSession(void);
+void vUdsSetSession(uint8_t ucSession);
 #endif
