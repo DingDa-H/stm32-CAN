@@ -39,10 +39,10 @@
 #define UDS_NRC_SECURITY_DENIED         			0x33U  		// 安全访问拒绝，未解锁
 #define UDS_NRC_INVALID_KEY             			0x35U  		// 密钥无效，密钥校验失败
 #define UDS_NRC_RESPONSE_TOO_LONG       			0x14U		// 响应过长
-#define UDS_NRC_REQUEST_SEQUENCE_ERROR  			0x24U   	// 未请求种子直接发密钥
+#define UDS_NRC_RESPONSE_PENDING 					0x78U   	// 响应待处理（后续继续请求结果）
 #define UDS_NRC_REQUIRED_TIME_DELAY     			0x37U   	// 延时未到
 #define UDS_NRC_EXCEED_NUM_OF_ATTEMPTS  			0x36U   	// 尝试次数超限
-#define UDS_NRC_REQUEST_RECEIVED_RESPONSE_PENDING 	0x24U  		// 请求已接收，响应正在处理
+#define UDS_NRC_REQUEST_SEQUENCE_ERROR 				0x24U   	// 请求序列错误，消息顺序不对
 
 
 /* ============ 常用数据标识符 (DID) ============ */
@@ -50,4 +50,8 @@
 #define UDS_DID_SOFTWARE_VER    					0xF189U   	// 软件版本号 (比如 10字节)
 #define UDS_DID_SESSION         					0xF186U   	// 当前激活的会话状态 (1字节)
 #define UDS_DID_CUSTOM_DATA     					0xF1A0U 	// 我们自定义一个可写的DID，用来测试写入
+
+/* ============ 0x27 安全访问配置 ============ */
+#define UDS_SEC_MAX_ATTEMPTS    				 	3U       	// 最大尝试失败次数
+#define UDS_SEC_LOCKOUT_DELAY_MS 					10000U   	// 锁定延时 (10秒)
 #endif

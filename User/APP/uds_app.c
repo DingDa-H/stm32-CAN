@@ -99,15 +99,15 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
             }
             // 组装肯定响应 (长度 6)
             
-			pucRespData[0] = (uint8_t)(ucSid + 0x40U); 				// 0x50
-			pucRespData[1] = subFunc;                				// 子功能 (0x01/0x02/0x03)
-			pucRespData[2] = (uint8_t)(UDS_P2_MS >> 8);				// P2 高字节
-			pucRespData[3] = (uint8_t)(UDS_P2_MS & 0xFFU);			// P2 低字节
-			pucRespData[4] = (uint8_t)(UDS_P2_STAR_MS >> 8);		// P2* 高字节
-			pucRespData[5] = (uint8_t)(UDS_P2_STAR_MS & 0xFFU);		// P2* 低字节
+			pucRespData[0] = (uint8_t)(ucSid + 0x40U); 					// 0x50
+			pucRespData[1] = subFunc;                					// 子功能 (0x01/0x02/0x03)
+			pucRespData[2] = (uint8_t)(UDS_P2_MS >> 8);					// P2 高字节
+			pucRespData[3] = (uint8_t)(UDS_P2_MS & 0xFFU);				// P2 低字节
+			//P2* 的单位是 10ms，所以需要把毫秒除以 10
+			pucRespData[4] = (uint8_t)((UDS_P2_STAR_MS / 10U) >> 8);	// P2* 高字节
+			pucRespData[5] = (uint8_t)((UDS_P2_STAR_MS / 10U) & 0xFFU);	// P2* 低字节
 
 			return 6U;
-            break;
 		}
 		case UDS_SID_READ_DATA_BY_ID: // 0x22 服务,当前仅支持单 DID(0x22 标准允许一次请求多个 DID)
         {
@@ -183,6 +183,15 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
 					 }
                     break;
                 }
+				case UDS_DID_CUSTOM_DATA:
+				{
+					if (usRespMaxLen >= 4U)
+					{
+						pucRespData[3] = g_ucCustomData;
+						usDataLen = 1U;
+					}
+					break;
+				}
                 default:
                     // DID 不支持
                     return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUEST_OUT_OF_RANGE, pucRespData, usRespMaxLen);
@@ -195,7 +204,7 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
             }
             break;
         }
-		case UDS_SID_SECURITY_ACCESS:
+		case UDS_SID_SECURITY_ACCESS: // 0x27 安全访问 解锁 ECU
 		{
 			// 1. 长度校验：必须是 >=2 字节 (SID + 子功能)
             if (usReqLen < 2U)
@@ -207,12 +216,36 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
 				return 0U;
 			}
 			
+			// 默认会话不允许安全访问
+			if (ucUdsGetSession() == UDS_SESSION_DEFAULT)
+			{
+				return vUdsBuildNegativeResponse(ucSid, UDS_NRC_CONDITIONS_NOT_CORRECT, pucRespData, usRespMaxLen);
+			}
+			
 			uint8_t ucSubFunc = pucReqData[1] & 0x7FU; // 屏蔽抑制位
+			
+			
 			
 			switch (ucSubFunc)
             {
                 case 0x01:
                 {
+					
+					 //  检查锁定状态
+					if ( (HAL_GetTick() - ulUdsGetLockoutTimestamp()) < UDS_SEC_LOCKOUT_DELAY_MS )
+					{
+						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUIRED_TIME_DELAY, pucRespData, usRespMaxLen);
+					}
+					else
+					{
+						// 只有之前达到过最大尝试次数（说明是真实锁定后解禁），才清零
+                        // 如果没有达到最大次数，不能在这里清零，必须保留累计！
+                        if (ucUdsGetFailedAttempts() >= UDS_SEC_MAX_ATTEMPTS)
+                        {
+                            vUdsSetFailedAttempts(0U);
+                        }
+					}
+					
 					if (usReqLen != 2U)
 					{
 						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
@@ -234,6 +267,12 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
 					//把 s_ucSeedRequested 置为 1
                     vUdsSetSeedRequested(1U);
 					
+					// 抑制肯定响应位校验：如果是 0x80，则不回复
+					if ((pucReqData[1] & 0x80U) != 0U)
+					{
+						return 0U;
+					}
+					
 					if (usRespMaxLen >= 4U)
                     {
                         pucRespData[0] = (uint8_t)(ucSid + 0x40U);
@@ -242,7 +281,6 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
                         pucRespData[3] = (uint8_t)(usSeed & 0xFFU);
                         return 4U;
                     }
-					
 					break;
 				}
 				case 0x02:
@@ -251,6 +289,13 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
 					{
 						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
 					}
+					
+					// 发送密钥前，也必须检查是否处于锁定延时中
+                    if ((HAL_GetTick() - ulUdsGetLockoutTimestamp()) < UDS_SEC_LOCKOUT_DELAY_MS)
+                    {
+                        return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUIRED_TIME_DELAY, pucRespData, usRespMaxLen);
+                    }
+					
 					if(ucUdsGetSeedRequested() == 0U)
 					{
 						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUEST_SEQUENCE_ERROR, pucRespData, usRespMaxLen);
@@ -261,11 +306,22 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
                     uint16_t usSeed = ucUdsGetCurrentSeed();
 //                    uint16_t usKeyExpected = usSeed + 0x1111U;
 					uint16_t usKeyExpected = usSeed;
+					
 					if(usKeyRecv == usKeyExpected)
 					{
 						// 校验成功：解锁、清除种子标志防重放
                         vUdsSetSecurityLevel(1U);
                         vUdsSetSeedRequested(0U);
+						
+						//解锁成功后，必须把之前的失败次数清零
+                        vUdsSetFailedAttempts(0U);
+						
+						// 抑制肯定响应位校验：如果是 0x80，则不回复
+						if ((pucReqData[1] & 0x80U) != 0U)
+						{
+							return 0U;
+						}
+						
 						// 返回肯定响应 67 02
                         if (usRespMaxLen >= 2U)
                         {
@@ -276,15 +332,25 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
 					}
 					else
 					{
-						// 校验失败
-						vUdsSetSeedRequested(0U); // 输错密码也清空序列，防止暴力破解
-						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INVALID_KEY, pucRespData, usRespMaxLen);
+						uint8_t failCount = ucUdsGetFailedAttempts() + 1U;
+						vUdsSetFailedAttempts(failCount);
+						
+						if (failCount >= UDS_SEC_MAX_ATTEMPTS)
+						{
+							// 触发锁定
+							vUdsSetLockoutTimestamp(HAL_GetTick());
+							return vUdsBuildNegativeResponse(ucSid, UDS_NRC_EXCEED_NUM_OF_ATTEMPTS, pucRespData, usRespMaxLen);
+						}
+						else
+						{
+							return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INVALID_KEY, pucRespData, usRespMaxLen);
+						}
 					}
 					break;
 				}
 				default:
-                    // DID 不支持
-                    return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUEST_OUT_OF_RANGE, pucRespData, usRespMaxLen);
+                    //  不支持该子功能
+                    return vUdsBuildNegativeResponse(ucSid, UDS_NRC_SUB_FUNC_NOT_SUPPORTED, pucRespData, usRespMaxLen);
 			}
 		}
 		case UDS_SID_WRITE_DATA_BY_ID: // 0x2E 服务，写DID
@@ -293,6 +359,12 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
             if (usReqLen < 4U)
             {
                 return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
+            }
+
+            // 默认会话不允许写数据
+            if (ucUdsGetSession() == UDS_SESSION_DEFAULT)
+            {
+                return vUdsBuildNegativeResponse(ucSid, UDS_NRC_CONDITIONS_NOT_CORRECT, pucRespData, usRespMaxLen);
             }
 
             // 2. 提取 DID

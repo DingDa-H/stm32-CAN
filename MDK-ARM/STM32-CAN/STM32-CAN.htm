@@ -3,7 +3,7 @@
 <title>Static Call Graph - [STM32-CAN\STM32-CAN.axf]</title></head>
 <body><HR>
 <H1>Static Call Graph for image STM32-CAN\STM32-CAN.axf</H1><HR>
-<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060528: Last Updated: Thu Dec 03 21:08:23 2026
+<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060528: Last Updated: Thu Dec 03 22:27:53 2026
 <BR><P>
 <H3>Maximum Stack Usage =        288 bytes + Unknown(Cycles, Untraceable Function Pointers)</H3><H3>
 Call chain for Maximum Stack Depth:</H3>
@@ -583,6 +583,7 @@ Global Symbols
 <LI><a href="#[62]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;HAL_CAN_Start
 <LI><a href="#[b1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vBtnEventUpdata
 <LI><a href="#[bd]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vBtnStatusUpdata
+<LI><a href="#[c1]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vUdsInit
 <LI><a href="#[cb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanTpRxIndication
 <LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanTpMainFunction
 <LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanTimeoutTask
@@ -1275,8 +1276,12 @@ Global Symbols
 <BR><BR>[Called By]<UL><LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanAppSenderTask
 </UL>
 
-<P><STRONG><a name="[c1]"></a>vUdsInit</STRONG> (Thumb, 14 bytes, Stack size 0 bytes, uds_mid.o(i.vUdsInit))
-<BR><BR>[Called By]<UL><LI><a href="#[93]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanAppInit
+<P><STRONG><a name="[c1]"></a>vUdsInit</STRONG> (Thumb, 46 bytes, Stack size 8 bytes, uds_mid.o(i.vUdsInit))
+<BR><BR>[Stack]<UL><LI>Max Depth = 8<LI>Call Chain = vUdsInit
+</UL>
+<BR>[Calls]<UL><LI><a href="#[43]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;HAL_GetTick
+</UL>
+<BR>[Called By]<UL><LI><a href="#[93]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanAppInit
 </UL>
 
 <P><STRONG><a name="[95]"></a>vtask</STRONG> (Thumb, 24 bytes, Stack size 8 bytes, task.o(i.vtask))

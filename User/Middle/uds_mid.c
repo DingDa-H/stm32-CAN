@@ -8,11 +8,14 @@
 // 当前会话状态（默认会话）
 static uint8_t s_ucCurrentSession = UDS_SESSION_DEFAULT;
 // S3 定时器时间戳
-static uint32_t s_ulS3Timestamp 	= 0U;
+static uint32_t s_ulS3Timestamp 		= 0U;
+	
+static uint8_t s_ucSecurityLevel 		= 0U; 		// 0=未解锁, 1=已解锁一级
+static uint16_t s_usCurrentSeed 		= 0U; 		// 当前下发的种子
+static uint8_t s_ucSeedRequested 		= 0U; 		// 是否处于已请求种子、等待密钥的状态
 
-static uint8_t s_ucSecurityLevel 	= 0U; 	// 0=未解锁, 1=已解锁一级
-static uint16_t s_usCurrentSeed 	= 0U;  	// 当前下发的种子
-static uint8_t s_ucSeedRequested 	= 0U; 	// 是否处于已请求种子、等待密钥的状态
+static uint8_t s_ucFailedAttempts 		= 0U;       // 当前已失败次数
+static uint32_t s_ulLockoutTimestamp 	= 0U;    	// 锁定开始的时间戳
 /**
  * @brief  UDS 模块初始化
  */
@@ -20,6 +23,13 @@ void vUdsInit(void)
 {
     s_ucCurrentSession = UDS_SESSION_DEFAULT;
     s_ulS3Timestamp = 0U;
+	s_ucSecurityLevel = 0U;
+	s_usCurrentSeed = 0U;
+	s_ucSeedRequested = 0U;
+	
+	//上电时清空失败次数，并将锁定时间戳设为已过期的状态，防止前 10 秒被误锁
+    s_ucFailedAttempts = 0U;
+    s_ulLockoutTimestamp = HAL_GetTick() - UDS_SEC_LOCKOUT_DELAY_MS; 
 }
 
 /**
@@ -140,4 +150,35 @@ uint16_t ucUdsGetCurrentSeed(void)
 uint8_t ucUdsGetSecurityLevel(void)
 {
 	return s_ucSecurityLevel;
+}
+/**
+ * @brief   获取失败次数。
+ */
+uint8_t ucUdsGetFailedAttempts(void)
+{
+	return s_ucFailedAttempts;
+}
+
+/**
+ * @brief   设置失败次数。
+ */
+void vUdsSetFailedAttempts(uint8_t attempts)
+{
+	s_ucFailedAttempts = attempts;
+}
+
+/**
+ * @brief   获取锁定时间戳。
+ */
+uint32_t ulUdsGetLockoutTimestamp(void)
+{
+	return s_ulLockoutTimestamp;
+}
+
+/**
+ * @brief   设置锁定时间戳。
+ */
+void vUdsSetLockoutTimestamp(uint32_t timestamp)
+{
+	s_ulLockoutTimestamp = timestamp;
 }

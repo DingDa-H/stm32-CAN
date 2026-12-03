@@ -30,4 +30,9 @@ uint8_t ucUdsGetSecurityLevel(void);
 void vUdsSetSeedRequested(uint8_t SeedRequested);
 void vUdsSetSecurityLevel(uint8_t SecurityLevel);
 void vUdsSetCurrentSeed(uint16_t CurrentSeed);
+
+void vUdsSetLockoutTimestamp(uint32_t timestamp);
+uint32_t ulUdsGetLockoutTimestamp(void);
+void vUdsSetFailedAttempts(uint8_t attempts);
+uint8_t ucUdsGetFailedAttempts(void);
 #endif
