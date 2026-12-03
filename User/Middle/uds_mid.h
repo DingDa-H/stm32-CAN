@@ -23,4 +23,11 @@ void vUdsMainFunction(void);
 
 uint8_t ucUdsGetSession(void);
 void vUdsSetSession(uint8_t ucSession);
+
+uint8_t ucUdsGetSeedRequested(void);
+uint16_t ucUdsGetCurrentSeed(void);
+uint8_t ucUdsGetSecurityLevel(void);
+void vUdsSetSeedRequested(uint8_t SeedRequested);
+void vUdsSetSecurityLevel(uint8_t SecurityLevel);
+void vUdsSetCurrentSeed(uint16_t CurrentSeed);
 #endif

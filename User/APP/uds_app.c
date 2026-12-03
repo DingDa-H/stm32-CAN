@@ -2,6 +2,9 @@
 #include "uds_cfg.h"
 #include "uds_mid.h"
 #include <string.h>
+#include "stm32f1xx_hal.h"
+
+uint8_t g_ucCustomData = 0;			//0x2E服务测试用
 
 /**
  * @brief   构造否定响应 (NRC)
@@ -66,7 +69,8 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
             }
             break;
 		case UDS_SID_DIAG_SESSION: // 0x10 服务
-            // 1. 长度校验：必须是 2 字节 (SID + 子功能)
+		{
+			// 1. 长度校验：必须是 2 字节 (SID + 子功能)
             if (usReqLen != 2U)
             {
                 return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
@@ -74,7 +78,7 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
 			// 提取子功能、& 0x7F是为了忽略抑制肯定响应位 0x80
             uint8_t subFunc = pucReqData[1] & 0x7F;
 
-           
+           if (usRespMaxLen < 6U){return vUdsBuildNegativeResponse(ucSid, UDS_NRC_RESPONSE_TOO_LONG, pucRespData, usRespMaxLen);}
 			//判断是什么子功能
 			if (subFunc == UDS_SESSION_DEFAULT || 
 				subFunc == UDS_SESSION_PROGRAMMING || 
@@ -94,25 +98,28 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
                 return 0U; // 不发送响应
             }
             // 组装肯定响应 (长度 6)
-            if (usRespMaxLen >= 6U)
-            {
-                pucRespData[0] = (uint8_t)(ucSid + 0x40U); 	// 0x50
-                pucRespData[1] = subFunc;                	// 子功能 (0x01/0x02/0x03)
-                pucRespData[2] = 0x00;                     	// P2 高字节
-                pucRespData[3] = 0x32;                     	// P2 低字节 (50ms)
-                pucRespData[4] = 0x01;                     	// P2* 高字节
-                pucRespData[5] = 0xF4;                     	// P2* 低字节 (5000ms)
-                return 6U;
-            }
+            
+			pucRespData[0] = (uint8_t)(ucSid + 0x40U); 				// 0x50
+			pucRespData[1] = subFunc;                				// 子功能 (0x01/0x02/0x03)
+			pucRespData[2] = (uint8_t)(UDS_P2_MS >> 8);				// P2 高字节
+			pucRespData[3] = (uint8_t)(UDS_P2_MS & 0xFFU);			// P2 低字节
+			pucRespData[4] = (uint8_t)(UDS_P2_STAR_MS >> 8);		// P2* 高字节
+			pucRespData[5] = (uint8_t)(UDS_P2_STAR_MS & 0xFFU);		// P2* 低字节
+
+			return 6U;
             break;
-		case UDS_SID_READ_DATA_BY_ID: // 0x22 服务
+		}
+		case UDS_SID_READ_DATA_BY_ID: // 0x22 服务,当前仅支持单 DID(0x22 标准允许一次请求多个 DID)
         {
             // 1. 长度校验：必须是 3 字节 (SID + DID_H + DID_L)
             if (usReqLen != 3U)
             {
                 return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
             }
-
+			if (usRespMaxLen < 3U)
+			{
+				return 0U;
+			}
             // 2. 提取 DID
             uint16_t usDid = ((uint16_t)pucReqData[1] << 8) | pucReqData[2];
 
@@ -131,7 +138,7 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
                     // 模拟一个 17 字节的 VIN 码
                      const uint8_t c_aucVin[17] = {
                         'L', 'S', 'V', '1', '2', '3', '4', '5', '6', '7', 
-                        '8', '9', '0', 'A', 'B', 'C', 'D' // 你原来的 'E' 被挤掉了，请换成你需要的第 17 个字符
+                        '8', '9', '0', 'A', 'B', 'C', 'D'
                     };
 					 // 判断 usRespMaxLen 是否足够大 (3 + 17 = 20)。
 					 if (usRespMaxLen >= 20U)
@@ -154,7 +161,7 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
 					// 判断 usRespMaxLen 是否足够大 (3 + 10 = 13)。
 					if (usRespMaxLen >= 13U)
 					 {
-						 // 用 for 循环把 c_aucVin 拷贝到 &pucRespData[3] 的位置，usDataLen = 17。
+						 // 用 for 循环把 c_aucSwVer 拷贝到 &pucRespData[3] 的位置，usDataLen = 17。
 						 for (uint16_t i = 0U; i < 10U; i++)
 						 {
 							 pucRespData[i + 3U] = c_aucSwVer[i];
@@ -185,6 +192,137 @@ uint16_t ucUdsAppHandleService(uint8_t ucSid, const uint8_t *pucReqData, uint16_
             if (usDataLen > 0U)
             {
                 return (uint16_t)(3U + usDataLen);
+            }
+            break;
+        }
+		case UDS_SID_SECURITY_ACCESS:
+		{
+			// 1. 长度校验：必须是 >=2 字节 (SID + 子功能)
+            if (usReqLen < 2U)
+            {
+                return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
+            }
+			if (usRespMaxLen < 3U)
+			{
+				return 0U;
+			}
+			
+			uint8_t ucSubFunc = pucReqData[1] & 0x7FU; // 屏蔽抑制位
+			
+			switch (ucSubFunc)
+            {
+                case 0x01:
+                {
+					if (usReqLen != 2U)
+					{
+						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
+					}
+					
+					// 每次重新请求种子，强制回到锁定状态
+                    vUdsSetSecurityLevel(0U);
+					
+					// 使用局部变量计算种子
+//                    uint16_t usSeed = (uint16_t)(HAL_GetTick() & 0xFFFFU);
+					uint16_t usSeed = 0x1234U;
+					if(usSeed == 0U)
+					{
+						usSeed = 0x1234U;
+					}
+					
+					// 必须将生成的种子存入中间件，供 0x02 比对使用
+                    vUdsSetCurrentSeed(usSeed);
+					//把 s_ucSeedRequested 置为 1
+                    vUdsSetSeedRequested(1U);
+					
+					if (usRespMaxLen >= 4U)
+                    {
+                        pucRespData[0] = (uint8_t)(ucSid + 0x40U);
+                        pucRespData[1] = ucSubFunc;
+                        pucRespData[2] = (uint8_t)(usSeed >> 8U);
+                        pucRespData[3] = (uint8_t)(usSeed & 0xFFU);
+                        return 4U;
+                    }
+					
+					break;
+				}
+				case 0x02:
+                {
+					if (usReqLen != 4U)
+					{
+						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
+					}
+					if(ucUdsGetSeedRequested() == 0U)
+					{
+						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUEST_SEQUENCE_ERROR, pucRespData, usRespMaxLen);
+					}
+					// 提取诊断仪发来的 Key
+                    uint16_t usKeyRecv = ((uint16_t)pucReqData[2] << 8) | pucReqData[3];
+					// 提取种子，计算期望的 Key
+                    uint16_t usSeed = ucUdsGetCurrentSeed();
+//                    uint16_t usKeyExpected = usSeed + 0x1111U;
+					uint16_t usKeyExpected = usSeed;
+					if(usKeyRecv == usKeyExpected)
+					{
+						// 校验成功：解锁、清除种子标志防重放
+                        vUdsSetSecurityLevel(1U);
+                        vUdsSetSeedRequested(0U);
+						// 返回肯定响应 67 02
+                        if (usRespMaxLen >= 2U)
+                        {
+                            pucRespData[0] = (uint8_t)(ucSid + 0x40U);
+                            pucRespData[1] = ucSubFunc;
+                            return 2U;
+                        }
+					}
+					else
+					{
+						// 校验失败
+						vUdsSetSeedRequested(0U); // 输错密码也清空序列，防止暴力破解
+						return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INVALID_KEY, pucRespData, usRespMaxLen);
+					}
+					break;
+				}
+				default:
+                    // DID 不支持
+                    return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUEST_OUT_OF_RANGE, pucRespData, usRespMaxLen);
+			}
+		}
+		case UDS_SID_WRITE_DATA_BY_ID: // 0x2E 服务，写DID
+        {
+            // 1. 长度校验：至少需要 4 字节 (SID + DID_H + DID_L + 至少1字节数据)
+            if (usReqLen < 4U)
+            {
+                return vUdsBuildNegativeResponse(ucSid, UDS_NRC_INCORRECT_LENGTH, pucRespData, usRespMaxLen);
+            }
+
+            // 2. 提取 DID
+            uint16_t usDid = ((uint16_t)pucReqData[1] << 8) | pucReqData[2];
+
+            // 3. 匹配 DID
+            if (usDid == UDS_DID_CUSTOM_DATA)
+            {
+                // 4. 检查是否通过了安全访问（0x27）
+				if(ucUdsGetSecurityLevel() == 0U)
+				{
+					return vUdsBuildNegativeResponse(ucSid, UDS_NRC_SECURITY_DENIED, pucRespData, usRespMaxLen);
+				}
+                
+                // 5. 执行写入操作（这里假设写入 1 个字节数据到全局变量 g_ucCustomData）
+                g_ucCustomData = pucReqData[3]; 
+               
+                // 6. 组装肯定响应 (6E F1 A0)
+                if (usRespMaxLen >= 3U)
+                {
+                    pucRespData[0] = (uint8_t)(ucSid + 0x40U); // 0x6E
+                    pucRespData[1] = pucReqData[1];
+                    pucRespData[2] = pucReqData[2];
+                    return 3U;
+                }
+            }
+            else
+            {
+                // 不支持该 DID
+                return vUdsBuildNegativeResponse(ucSid, UDS_NRC_REQUEST_OUT_OF_RANGE, pucRespData, usRespMaxLen);
             }
             break;
         }

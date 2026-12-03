@@ -8,8 +8,11 @@
 // 当前会话状态（默认会话）
 static uint8_t s_ucCurrentSession = UDS_SESSION_DEFAULT;
 // S3 定时器时间戳
-static uint32_t s_ulS3Timestamp = 0U;
+static uint32_t s_ulS3Timestamp 	= 0U;
 
+static uint8_t s_ucSecurityLevel 	= 0U; 	// 0=未解锁, 1=已解锁一级
+static uint16_t s_usCurrentSeed 	= 0U;  	// 当前下发的种子
+static uint8_t s_ucSeedRequested 	= 0U; 	// 是否处于已请求种子、等待密钥的状态
 /**
  * @brief  UDS 模块初始化
  */
@@ -62,6 +65,8 @@ void vUdsMainFunction(void)
     if((s_ucCurrentSession != UDS_SESSION_DEFAULT) && (HAL_GetTick() - s_ulS3Timestamp > UDS_S3_MS))
 	{
 		s_ucCurrentSession = UDS_SESSION_DEFAULT;
+		s_ucSecurityLevel = 0U;
+		s_ucSeedRequested = 0U;
 	}
     
 }
@@ -82,4 +87,57 @@ uint8_t ucUdsGetSession(void)
 void vUdsSetSession(uint8_t ucSession)
 {
     s_ucCurrentSession = ucSession;
+	s_ucSecurityLevel = 0U;
+    s_ucSeedRequested = 0U;
+}
+
+/**
+ * @brief   设置UDS当前握手种子
+ * @param   CurrentSeed 待保存的种子值(2字节)
+ */
+void vUdsSetCurrentSeed(uint16_t CurrentSeed)
+{
+    s_usCurrentSeed = CurrentSeed;
+}
+
+/**
+ * @brief   设置当前 UDS 安全解锁等级
+ * @param   SecurityLevel 目标安全等级，0=锁定，1=一级解锁
+ */
+void vUdsSetSecurityLevel(uint8_t SecurityLevel)
+{
+    s_ucSecurityLevel = SecurityLevel;
+}
+
+/**
+ * @brief   设置种子已请求标记
+ * @param   SeedRequested 0=空闲，1=已发种子、等待密钥
+ */
+void vUdsSetSeedRequested(uint8_t SeedRequested)
+{
+    s_ucSeedRequested = SeedRequested;
+}
+/**
+ * @brief   获取种子已请求标记
+ * @param   SeedRequested 0=空闲，1=已发种子、等待密钥
+ */
+uint8_t ucUdsGetSeedRequested(void)
+{
+	 return s_ucSeedRequested;
+}
+/**
+ * @brief   获取UDS当前握手种子
+ * @param   CurrentSeed 待保存的种子值(2字节)
+ */
+uint16_t ucUdsGetCurrentSeed(void)
+{
+	return s_usCurrentSeed;
+}
+/**
+ * @brief   获取当前 UDS 安全解锁等级
+ * @param   SecurityLevel 目标安全等级，0=锁定，1=一级解锁
+ */
+uint8_t ucUdsGetSecurityLevel(void)
+{
+	return s_ucSecurityLevel;
 }

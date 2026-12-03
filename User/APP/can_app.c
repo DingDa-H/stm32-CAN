@@ -267,11 +267,12 @@ void vCanAppSenderTask(void)
 #endif
 		// 构造单帧 0x10 03 请求 (ID: 0x7E0)
 		stCanTxParamTdf stDiagReq;
-		uint8_t test_22_data[8] = {0x03, 0x22, 0xF1, 0x90, 0x55, 0x55, 0x55, 0x55}; // 读 VIN 码
+		    // 再次尝试写入 0x55 到 F1A0 (04 2E F1 A0 55)
+		uint8_t test_data[8] = {0x03, 0x2E, 0xF1, 0xA0, 0x55, 0x55, 0x55, 0x55};
 		
         stDiagReq.ulID = CAN_ID_DIAG_REQ;    // 0x7E0
         stDiagReq.ucDLC = 8;
-        stDiagReq.pucData = test_22_data;	 // 发送数据缓冲区指针
+        stDiagReq.pucData = test_data;	 // 发送数据缓冲区指针
         stDiagReq.ulIDE = CAN_ID_STD;
         stDiagReq.ulRTR = CAN_RTR_DATA;
         
@@ -322,11 +323,27 @@ void vCanAppSenderTask(void)
     
     if (ucCanTpGetMessage(ucDiagRxBuf, sizeof(ucDiagRxBuf), &usDiagRxLen) == 1U)
     {
-        // 收到完整的回显数据，在第一行右侧显示收到的长度
         char acLine[24];
-        snprintf(acLine, sizeof(acLine), "Echo: %u    ", usDiagRxLen);
-        vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
-        vOledRefreshFromBuffer(OLED); // 确保立刻刷到屏幕上
+        
+        if (ucDiagRxBuf[0] == 0x7F) // 通用否定响应解析
+        {
+            // 格式固定：7F SID NRC
+            if (usDiagRxLen >= 3U)
+            {
+                snprintf(acLine, sizeof(acLine), "NRC:%02X(SID:%02X)", ucDiagRxBuf[2], ucDiagRxBuf[1]);
+                vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+            }
+        }
+        else
+        {
+            // 不管什么服务，只要不是 7F，就说明成功了
+            snprintf(acLine, sizeof(acLine), "OK Len:%u     ", usDiagRxLen);
+            vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+            
+            // （可选）如果你想看具体回了啥，可以在第二行把数据打印出来，需要提前把第二行的显示注释掉（目前显示的是定时数据）
+            // vOledWriteHexToBuffer(30, 12, ucDiagRxBuf, usDiagRxLen, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+        }
+        vOledRefreshFromBuffer(OLED);
     }
 #endif
 
