@@ -254,6 +254,11 @@ void vCanAppSenderTask(void)
 	
 	// 2. 按键触发发送
 	emButEventTdf emEventUp = emBtnGetCurEvent(BUTTON_UP);
+	
+	// 定义静态变量用于状态机
+	static uint8_t s_ucTestStep = 0;
+	static uint32_t s_ulLastTick = 0;
+	
 	if (emEventUp == emBtnEvent_Click)
 	{
 #if 0
@@ -265,18 +270,25 @@ void vCanAppSenderTask(void)
             vOledRefreshFromBuffer(OLED);
         }
 #endif
-		// 构造单帧 0x10 03 请求 (ID: 0x7E0)
-		stCanTxParamTdf stDiagReq;
-		    // 再次尝试写入 0x55 到 F1A0 (04 2E F1 A0 55)
-		uint8_t test_data[8] = {0x03, 0x2E, 0xF1, 0xA0, 0x55, 0x55, 0x55, 0x55};
 		
-        stDiagReq.ulID = CAN_ID_DIAG_REQ;    // 0x7E0
-        stDiagReq.ucDLC = 8;
-        stDiagReq.pucData = test_data;	 // 发送数据缓冲区指针
-        stDiagReq.ulIDE = CAN_ID_STD;
-        stDiagReq.ulRTR = CAN_RTR_DATA;
-        
-        ucDeviceCan_Transmit(&stDiagReq);    // 发出请求
+		s_ucTestStep = 1;
+		s_ulLastTick = HAL_GetTick(); // 立即触发第一步
+		vBtnEventClear(BUTTON_UP);
+		vOledWriteStringToBuffer(30, 0, (uint8_t*)"Auto Test Start", emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+		vOledRefreshFromBuffer(OLED);
+		
+		// 构造单帧 0x10 03 请求 (ID: 0x7E0)
+//		stCanTxParamTdf stDiagReq;
+//		    
+//		uint8_t test_data[8] = {0x02, 0x27, 0x01, 0x55, 0x55, 0x55, 0x55, 0x55};
+//		
+//        stDiagReq.ulID = CAN_ID_DIAG_REQ;    // 0x7E0
+//        stDiagReq.ucDLC = 8;
+//        stDiagReq.pucData = test_data;	 // 发送数据缓冲区指针
+//        stDiagReq.ulIDE = CAN_ID_STD;
+//        stDiagReq.ulRTR = CAN_RTR_DATA;
+//        
+//        ucDeviceCan_Transmit(&stDiagReq);    // 发出请求
 		
 		/* 数据只在事件到达时自增一次，失败重发的是同一帧 */
 //		s_aucAppTxData_Trigger[0]++;
@@ -286,6 +298,55 @@ void vCanAppSenderTask(void)
 //		s_ucTriggerFlag = 2U;			/* 2 = 数据已备好，待发送 */
 		vBtnEventClear(BUTTON_UP);
 	}
+	
+	// 2. 非阻塞状态机：每 3 秒发一条报文
+	if (s_ucTestStep > 0 && (HAL_GetTick() - s_ulLastTick >= 3000U))
+	{
+		stCanTxParamTdf stDiagReq;
+		uint8_t test_data[8] = {0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55};
+		char acLine[24];
+		
+		stDiagReq.ulID = CAN_ID_DIAG_REQ;
+		stDiagReq.ucDLC = 8;
+		stDiagReq.pucData = test_data;
+		stDiagReq.ulIDE = CAN_ID_STD;
+		stDiagReq.ulRTR = CAN_RTR_DATA;
+		
+		switch (s_ucTestStep)
+		{
+			case 1: // 第 0 秒（立即）：进扩展会话
+				test_data[0] = 0x02; test_data[1] = 0x10; test_data[2] = 0x03;
+				snprintf(acLine, sizeof(acLine), "Send 10 03");
+				s_ucTestStep = 2;
+				break;
+				
+			case 2: // 第 3 秒：请求种子
+				test_data[0] = 0x02; test_data[1] = 0x27; test_data[2] = 0x01;
+				snprintf(acLine, sizeof(acLine), "Send 27 01");
+				s_ucTestStep = 3;
+				break;
+				
+			case 3: // 第 6 秒：发送密钥 (12 34)
+				test_data[0] = 0x04; test_data[1] = 0x27; test_data[2] = 0x02; test_data[3] = 0x12; test_data[4] = 0x34;
+				snprintf(acLine, sizeof(acLine), "Send 27 02 Key");
+				s_ucTestStep = 4;
+				break;
+				
+			case 4: // 第 9 秒：尝试写入数据 (F1 A0 = 55)
+				test_data[0] = 0x04; test_data[1] = 0x2E; test_data[2] = 0xF1; test_data[3] = 0xA0; test_data[4] = 0x55;
+				snprintf(acLine, sizeof(acLine), "Send 2E Write");
+				s_ucTestStep = 0; // 测试结束
+				break;
+		}
+		
+		ucDeviceCan_Transmit(&stDiagReq);
+		s_ulLastTick = HAL_GetTick(); // 重置计时器
+		
+		// 在屏幕左侧显示当前正在发哪一步
+		vOledWriteStringToBuffer(30, 36, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+		vOledRefreshFromBuffer(OLED);
+	}
+	
 	if(s_ucTriggerFlag == 2U)
 	{
 		if (ucDeviceCan_Transmit(&stTxMsg_Trigger) == 0U)

@@ -3,9 +3,9 @@
 <title>Static Call Graph - [STM32-CAN\STM32-CAN.axf]</title></head>
 <body><HR>
 <H1>Static Call Graph for image STM32-CAN\STM32-CAN.axf</H1><HR>
-<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060528: Last Updated: Thu Dec 03 22:27:53 2026
+<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060528: Last Updated: Tue Dec 08 15:27:18 2026
 <BR><P>
-<H3>Maximum Stack Usage =        288 bytes + Unknown(Cycles, Untraceable Function Pointers)</H3><H3>
+<H3>Maximum Stack Usage =        312 bytes + Unknown(Cycles, Untraceable Function Pointers)</H3><H3>
 Call chain for Maximum Stack Depth:</H3>
 main &rArr; vtask &rArr; vCanAppSenderTask &rArr; vOledWriteHexToBuffer &rArr; vOledWriteOneCharToBuffer
 <P>
@@ -588,6 +588,7 @@ Global Symbols
 <LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanTpMainFunction
 <LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanTimeoutTask
 <LI><a href="#[cf]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanSmMainFunction
+<LI><a href="#[c4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanAppSenderTask
 </UL>
 
 <P><STRONG><a name="[8a]"></a>HAL_IncTick</STRONG> (Thumb, 16 bytes, Stack size 0 bytes, stm32f1xx_hal.o(i.HAL_IncTick))
@@ -881,7 +882,7 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[35]"></a>main</STRONG> (Thumb, 54 bytes, Stack size 0 bytes, main.o(i.main))
-<BR><BR>[Stack]<UL><LI>Max Depth = 288<LI>Call Chain = main &rArr; vtask &rArr; vCanAppSenderTask &rArr; vOledWriteHexToBuffer &rArr; vOledWriteOneCharToBuffer
+<BR><BR>[Stack]<UL><LI>Max Depth = 312<LI>Call Chain = main &rArr; vtask &rArr; vCanAppSenderTask &rArr; vOledWriteHexToBuffer &rArr; vOledWriteOneCharToBuffer
 </UL>
 <BR>[Calls]<UL><LI><a href="#[95]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vtask
 <LI><a href="#[92]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vOledInit
@@ -1099,10 +1100,11 @@ Global Symbols
 <BR>[Called By]<UL><LI><a href="#[35]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;main
 </UL>
 
-<P><STRONG><a name="[c4]"></a>vCanAppSenderTask</STRONG> (Thumb, 650 bytes, Stack size 152 bytes, can_app.o(i.vCanAppSenderTask))
-<BR><BR>[Stack]<UL><LI>Max Depth = 280<LI>Call Chain = vCanAppSenderTask &rArr; vOledWriteHexToBuffer &rArr; vOledWriteOneCharToBuffer
+<P><STRONG><a name="[c4]"></a>vCanAppSenderTask</STRONG> (Thumb, 946 bytes, Stack size 176 bytes, can_app.o(i.vCanAppSenderTask))
+<BR><BR>[Stack]<UL><LI>Max Depth = 304<LI>Call Chain = vCanAppSenderTask &rArr; vOledWriteHexToBuffer &rArr; vOledWriteOneCharToBuffer
 </UL>
-<BR>[Calls]<UL><LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vTimDeviceClearFlag
+<BR>[Calls]<UL><LI><a href="#[43]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;HAL_GetTick
+<LI><a href="#[c6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vTimDeviceClearFlag
 <LI><a href="#[c7]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vOledWriteStringToBuffer
 <LI><a href="#[c8]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vOledWriteHexToBuffer
 <LI><a href="#[ca]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vOledRefreshFromBuffer
@@ -1285,7 +1287,7 @@ Global Symbols
 </UL>
 
 <P><STRONG><a name="[95]"></a>vtask</STRONG> (Thumb, 24 bytes, Stack size 8 bytes, task.o(i.vtask))
-<BR><BR>[Stack]<UL><LI>Max Depth = 288<LI>Call Chain = vtask &rArr; vCanAppSenderTask &rArr; vOledWriteHexToBuffer &rArr; vOledWriteOneCharToBuffer
+<BR><BR>[Stack]<UL><LI>Max Depth = 312<LI>Call Chain = vtask &rArr; vCanAppSenderTask &rArr; vOledWriteHexToBuffer &rArr; vOledWriteOneCharToBuffer
 </UL>
 <BR>[Calls]<UL><LI><a href="#[d6]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanTpMainFunction
 <LI><a href="#[d4]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;vCanTimeoutTask
