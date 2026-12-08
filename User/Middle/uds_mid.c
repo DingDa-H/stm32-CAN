@@ -77,7 +77,7 @@ void vUdsMainFunction(void)
 		s_ucCurrentSession = UDS_SESSION_DEFAULT;
 		s_ucSecurityLevel = 0U;
 		s_ucSeedRequested = 0U;
-		s_ucFailedAttempts = 0U;
+		
 	}
     
 }

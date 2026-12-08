@@ -1376,7 +1376,7 @@ Removing Unused input sections from the image.
     Removing uds_app.o(i.ucGetCurrentSessionMask), (36 bytes).
     Removing uds_app.o(i.ucUdsAppHandleService), (212 bytes).
     Removing uds_app.o(i.ucUdsHandleReadData), (188 bytes).
-    Removing uds_app.o(i.ucUdsHandleSecurity), (328 bytes).
+    Removing uds_app.o(i.ucUdsHandleSecurity), (336 bytes).
     Removing uds_app.o(i.ucUdsHandleSession), (94 bytes).
     Removing uds_app.o(i.ucUdsHandleTesterPresent), (52 bytes).
     Removing uds_app.o(i.ucUdsHandleWriteData), (184 bytes).
@@ -1436,7 +1436,7 @@ Removing Unused input sections from the image.
     Removing uds_mid.o(i.ucUdsGetSeedRequested), (12 bytes).
     Removing uds_mid.o(i.ucUdsGetSession), (12 bytes).
     Removing uds_mid.o(i.ulUdsGetLockoutTimestamp), (12 bytes).
-    Removing uds_mid.o(i.vUdsMainFunction), (148 bytes).
+    Removing uds_mid.o(i.vUdsMainFunction), (140 bytes).
     Removing uds_mid.o(i.vUdsSetCurrentSeed), (12 bytes).
     Removing uds_mid.o(i.vUdsSetFailedAttempts), (12 bytes).
     Removing uds_mid.o(i.vUdsSetLockoutTimestamp), (12 bytes).

@@ -40,8 +40,8 @@ static const stUdsServiceTdf c_astUdsServiceTable[] = {
     { UDS_SID_TESTER_PRESENT,      	UDS_ATTR_SUPPORT_SUPPRESS,   	SESSION_MASK_ALL,   					0U,        ucUdsHandleTesterPresent },//0x3EU
     { UDS_SID_READ_DATA_BY_ID,     	0U,                          	SESSION_MASK_ALL,   					0U,        ucUdsHandleReadData  },    //0x22U
     { UDS_SID_SECURITY_ACCESS,    	UDS_ATTR_SUPPORT_SUPPRESS,    	SESSION_MASK_EXT | SESSION_MASK_PROG,   0U,        ucUdsHandleSecurity  },    //0x27U
-    { UDS_SID_WRITE_DATA_BY_ID,   	0U,                           	SESSION_MASK_ALL,   					0U,        ucUdsHandleWriteData }     //0x2EU
-    // 注意：安全等级1，虽然表里写了，但0x2E内部还是要去查DID表的安全等级
+    { UDS_SID_WRITE_DATA_BY_ID,   	0U,                           	SESSION_MASK_PROG | SESSION_MASK_EXT,  	0U,        ucUdsHandleWriteData }     //0x2EU
+    // 注意：安全等级0，虽然表里写了，但0x2E内部还是要去查DID表的安全等级
 };
 
 
@@ -206,13 +206,16 @@ static uint8_t ucUdsHandleSession(const uint8_t *pucReq, uint16_t usReqLen, uint
     
 	// 提取子功能、& 0x7F是为了忽略抑制肯定响应位 0x80
     uint8_t subFunc = pucReq[1] & 0x7F;
+	
+	// 【先校验容量】
+	if (*pusRespLen < 6U) return UDS_NRC_RESPONSE_TOO_LONG;
+	
+	// 【再修改状态】
     if (subFunc == UDS_SESSION_DEFAULT || subFunc == UDS_SESSION_PROGRAMMING || subFunc == UDS_SESSION_EXTENDED)
     {
         vUdsSetSession(subFunc);
     }
     else return UDS_NRC_SUB_FUNC_NOT_SUPPORTED;
-
-    if (*pusRespLen < 6U) return UDS_NRC_RESPONSE_TOO_LONG;
     
     pucResp[0] = 0x50;
     pucResp[1] = subFunc;
@@ -359,16 +362,15 @@ static uint8_t ucUdsHandleSecurity(const uint8_t *pucReq, uint16_t usReqLen, uin
 			//把 s_ucSeedRequested 置为 1
 			vUdsSetSeedRequested(1U);
 			
-			if (*pusRespLen >= 4U)
-			{
-				pucResp[0] = (uint8_t)(pucReq[0] + 0x40U);
-				pucResp[1] = ucSubFunc;
-				pucResp[2] = (uint8_t)(usSeed >> 8U);
-				pucResp[3] = (uint8_t)(usSeed & 0xFFU);
-				*pusRespLen = 4U;
-				return 0U;
-			}
-			break;
+			if (*pusRespLen < 4U) return UDS_NRC_RESPONSE_TOO_LONG;
+			
+			pucResp[0] = (uint8_t)(pucReq[0] + 0x40U);
+			pucResp[1] = ucSubFunc;
+			pucResp[2] = (uint8_t)(usSeed >> 8U);
+			pucResp[3] = (uint8_t)(usSeed & 0xFFU);
+			*pusRespLen = 4U;
+			return 0U;
+			
 		}
 		case 0x02:
 		{
@@ -421,6 +423,9 @@ static uint8_t ucUdsHandleSecurity(const uint8_t *pucReq, uint16_t usReqLen, uin
 				{
 					// 触发锁定
 					vUdsSetLockoutTimestamp(HAL_GetTick());
+					// 锁定后，强制要求下次必须重新请求种子！
+					vUdsSetSeedRequested(0U); 
+					
 					return UDS_NRC_EXCEED_NUM_OF_ATTEMPTS;
 				}
 				else
@@ -469,19 +474,20 @@ static uint8_t ucUdsHandleWriteData(const uint8_t *pucReq, uint16_t usReqLen, ui
             {
                 return UDS_NRC_SECURITY_DENIED;
             }
-            // 4. 调用表里数据对应的回调函数，注意传入的是 &pucResp[3] 和 扣除头部后的剩余长度
+			
+			// 先校验回包空间
+			if (*pusRespLen < 3U) return UDS_NRC_RESPONSE_TOO_LONG;
+			
+			// 再执行真正的写入
+            // 调用表里数据对应的回调函数，注意传入的是 &pucResp[3] 和 扣除头部后的剩余长度
             uint16_t usDataLen = c_astUdsDidTable[i].pfnWrite(&pucReq[3], usReqLen - 3U);
 			
             if (usDataLen != 0U) 
 			{
 				return usDataLen; // 把真实的 NRC（比如 0x13）返回给中间件
 			}
-			// 5. 写成功，组装肯定响应头 (6E DID_H DID_L)
-            if (*pusRespLen < 3U) 
-            {
-                return UDS_NRC_RESPONSE_TOO_LONG;
-            }
-			// 6. 填充头部 
+           
+			// 填充头部 
             pucResp[0] = (uint8_t)(pucReq[0] + 0x40U); 
             pucResp[1] = pucReq[1];
             pucResp[2] = pucReq[2];

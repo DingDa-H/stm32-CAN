@@ -112,11 +112,8 @@ typedef struct
 	*/
 	uint8_t (*pfnSvcHandler)(const uint8_t *pucReq, uint16_t usReqLen,
 							uint8_t *pucResp, uint16_t *pusRespLen);
-} stUdsServiceTdf;
+}
+stUdsServiceTdf;
 
-uint8_t ucUdsGetDidTableSize(void);
-const stUdsDidTdf* c_pstGetUdsDidTable(void);
-uint8_t ucUdsGetServiceTableSize(void);
-const stUdsServiceTdf* c_pstGetUdsServiceTable(void);
 
 #endif

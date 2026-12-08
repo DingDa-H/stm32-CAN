@@ -1,6 +1,6 @@
-# STM32-CAN 总线驱动验证与多节点通信
+# STM32-CAN 总线驱动验证、多节点通信与 UDS 诊断
 
-基于 STM32F103C8T6（bxCAN）+ TJA1050 的 CAN 2.0B 多节点通信验证项目：定时/触发/请求—应答（遥控帧与数据帧两种请求）通信策略、四种硬件滤波器测试配置、ADC 周期上报、ABOM=0 软件 Bus-Off 检测与恢复、报文超时监控、接收帧队列与发送结果检查，配套 128×64 OLED 显示与按键交互。代码按 配置层（Config）/ 设备驱动层（Device）/ 中间件（Middle）/ 应用层（APP）组织，接口边界参照 AUTOSAR 思路。
+基于 STM32F103C8T6（bxCAN）+ TJA1050 的 CAN 2.0B 多节点通信验证项目：定时/触发/请求—应答（遥控帧与数据帧两种请求）通信策略、四种硬件滤波器测试配置、ADC 周期上报、ABOM=0 软件 Bus-Off 检测与恢复、报文超时监控、ISO-TP 多帧传输与 UDS 诊断服务、接收帧队列与发送结果检查，配套 128×64 OLED 显示与按键交互。代码按 配置层（Config）/ 设备驱动层（Device）/ 中间件（Middle）/ 应用层（APP）组织，接口边界参照 AUTOSAR 思路。
 
 [![Platform](https://img.shields.io/badge/MCU-STM32F103C8T6-blue)]()
 [![Bus](https://img.shields.io/badge/CAN-500kbps-orange)]()
@@ -52,7 +52,8 @@ STM32-CAN/
 └── User/
     ├── Config/                      编译期配置层（只读参数）
     │   ├── project.h                测试配置、节点类型、OLED/按键公共宏
-    │   └── can_cfg.c/h              Bus-Off 恢复参数、超时监控表、接收队列深度
+    │   ├── can_cfg.c/h              Bus-Off 恢复参数、超时监控表、接收队列深度
+    │   └── uds_cfg.c/h              UDS SID/NRC/DID、P2/P2*/S3、0x27 安全参数
     ├── Device/                      设备驱动层
     │   ├── can_device.c/h           CAN 收发（返回发送结果、失败计数）、接收环形队列、
     │   │                            滤波器下发、接收/Bus-Off 中断标志、ESR 快照、
@@ -65,10 +66,13 @@ STM32-CAN/
     ├── Middle/                      中间件层
     │   ├── button_mid.c/h           按键事件状态机（消抖、单击/双击/长按）
     │   ├── can_sm_mid.c/h           Bus-Off 恢复状态机（CanSM 思路）
-    │   └── can_timeout_mid.c/h      报文超时监控（运行状态与超时判断）
+    │   ├── can_timeout_mid.c/h      报文超时监控（运行状态与超时判断）
+    │   ├── can_tp_mid.c/h           ISO-TP 单帧/多帧收发、流控
+    │   └── uds_mid.c/h              会话、S3 超时、安全访问状态
     └── APP/                         应用层
         ├── can_app.c/h              CAN 应用：滤波参数计算、发送端/接收端业务、ADC 周期上报
         ├── can_test.c/h             测试帧表、按索引发送、帧表长度查询
+        ├── uds_app.c/h              表驱动服务分发、DID 读写回调
         └── task.c/h                 任务入口：初始化、按键扫描、鲁棒性任务周期执行、按节点类型分发
 ```
 
@@ -84,6 +88,8 @@ main()
  ├─ vCanAppInit()
  │    ├─ 按 CAN_TEST_PROFILE 填写 CAN_FilterTypeDef
  │    ├─ vCanTimeoutInit()
+ │    ├─ vCanTpInit()
+ │    ├─ vUdsInit()
  │    └─ vCanDeviceInit()
  │         └─ HAL_CAN_ConfigFilter / HAL_CAN_Start
  │            / HAL_CAN_ActivateNotification(RX_FIFO0 | BUSOFF | ERROR)
@@ -93,9 +99,11 @@ while (1) vtask()
  ├─ vBtnExecute()                    按键事件状态机
  ├─ vCanSmMainFunction()             Bus-Off 监控与恢复
  ├─ vCanTimeoutTask()                报文超时判断
+ ├─ vCanTpMainFunction()             ISO-TP 周期任务
  └─ 按 CAN_NODE_ROLE 分支
       ├─ CAN_NODE_SENDER   → vCanAppSenderTask()
       └─ CAN_NODE_RECEIVER → vCanAppReceiverTask()
+                             vUdsMainFunction()
 ```
 
 中断与任务的分工是固定的：接收中断把整帧写入驱动层环形队列（深度 `RX_QUEUE_SIZE`）并推进写指针，队列满时丢弃最新帧并累加溢出计数；Bus-Off 中断（`HAL_CAN_ErrorCallback`）只核验 `ESR.BOFF` 并置标志。所有确认、计时、恢复、刷屏都发生在任务上下文，中断里不延时、不阻塞。
@@ -139,6 +147,22 @@ can_cfg.h/.c 的只读参数
 
 `can_timeout_mid.c` 不需要任何改动。表加了行但忘记同步 `CAN_TIMEOUT_MONITOR_NUM`，会在编译期报 "too many initializers"；只改 `NUM` 不补表则生成全零空条目，`ucIsStarted` 永不置 1，不会误报。
 
+### UDS 诊断（ISO-TP / ISO 14229）
+
+在 CAN 驱动之上增加 ISO-TP 与 UDS 服务端，采用正常寻址：请求 `0x7E0`、响应 `0x7E8`。`can_tp_mid` 负责单帧/多帧收发与流控，`uds_mid` 维护会话、S3 超时和安全访问状态，`uds_app` 用 `static const` 服务表 + DID 表分发。
+
+| 服务 | 说明 |
+|---|---|
+| `0x10` | 默认/编程/扩展会话，返回 P2/P2* |
+| `0x3E` | TesterPresent，支持抑制肯定响应位 |
+| `0x22` | 单 DID 读取：`F190` VIN、`F189` 软件版本、`F186` 当前会话、`F1A0` 自定义数据 |
+| `0x2E` | 单 DID 写入：`F1A0`，需扩展/编程会话且安全解锁 |
+| `0x27` | 种子/密钥；3 次错误锁定 10 秒，NRC `0x35/0x36/0x37` |
+
+`0x27` 和 `0x2E` 仅在扩展/编程会话开放，默认会话返回 NRC `0x22`；`F1A0` 读写要求安全等级 1。
+
+发送板单击 PB11 启动 UDS 测试序列：`10 03 → 27 01 → 27 02 12 34 → 2E F1 A0 55`，OLED 显示 NRC 或正响应长度。当前种子固定 `0x1234`、Key 与 Seed 相同，仅用于台架验证；量产需替换为随机种子和实际种子-密钥算法。
+
 ---
 
 ## 3. 编译期配置
@@ -149,6 +173,8 @@ can_cfg.h/.c 的只读参数
 |---|---|---|
 | `CAN_TEST_PROFILE` | `ALL_PASS` / `16BIT_LIST` / `16BIT_MASK` / `32BIT_LIST` / `32BIT_MASK` | 选择滤波器配置和发送帧表 |
 | `CAN_NODE_ROLE` | `SENDER` / `RECEIVER` | 选择节点类型 |
+
+UDS 参数在 `User/Config/uds_cfg.h`：P2/P2*/S3、SID/NRC、DID、0x27 最大尝试次数与锁定时间。UDS 服务器只在 `CAN_NODE_ROLE == RECEIVER` 的固件中运行；发送板固件运行 UDS 测试状态机。
 
 运行期策略参数在 `User/Config/can_cfg.c`（`extern const`，改后重编译即可，不涉及代码）：
 
@@ -176,7 +202,7 @@ can_cfg.h/.c 的只读参数
 
 ---
 
-## 4. 全通模式：五种通信行为
+## 4. 全通模式：五种业务通信行为
 
 全通配置下，发送板使用业务帧，不使用测试帧表；接收板按 ID 和帧类型分类显示。
 
@@ -212,6 +238,7 @@ Adc:            第 5 行 (y=48)   十进制码值（5 字符定宽）；超时�
 1. A 板烧 `SENDER + ALL_PASS`，B 板烧 `RECEIVER + ALL_PASS`，接好总线上电。
 2. A 板开始定时发送，两板 `Tim:` 行数值一致并递增。
 3. 按 A 板 PB11，两板 `Tri:` 行更新。
+   > 当前发送板固件把 A 板 PB11 单击用于 UDS 测试序列（见 §2），`0x555` 触发发送分支暂未启用；恢复业务联调时取消对应注释。
 4. 按 B 板 PB1（数据帧请求）或 PB11（遥控帧请求），A 板均回 `0x666`，两板 `Req:` 行更新。
 5. 超时实验：拔掉 B 板 CANH 线（或停掉 A 板）→ 约 300ms 后 `Tim:` 和 `Adc:` 两行数据区都变成 `T-OUT`；恢复接线后两行恢复为最新数据。ADC 帧单独停发时只有 `Adc:` 行超时，可用来验证两条监控项互不影响。
 
@@ -279,15 +306,18 @@ B 板（RECEIVER + 同一测试配置）
 
 - 新增 `.c/.h` 必须手动加入 Keil 工程分组（`User/Config` 已在头文件搜索路径）。
 - 工程由 CubeMX 生成，用户代码位于 `USER CODE BEGIN/END` 标记内，重新生成 `.ioc` 不覆盖用户代码。
-- 程序占用（发送节点 + `ALL_PASS` 配置 + ADC 上报实测）：Code 15,076 B、RO-data 6,440 B、RW-data 224 B、ZI-data 2,688 B。
+- 程序占用（发送节点 + `ALL_PASS` 配置 + ADC 上报 + UDS 代码）：Code 18,604 B、RO-data 6,500 B、RW-data 292 B、ZI-data 3,108 B。
 - 编译可能出现条件编译下业务帧结构体未引用（`#177-D`）等警告，不影响功能。
 
 ---
 
 ## 8. 已知限制与后续计划
 
-已实现：ABOM=0 软件 Bus-Off 检测与 L1/L2 恢复、ESR/TEC/LEC 快照、报文超时监控（同时覆盖周期报文 `0x0789AB0F` 和 ADC 上报帧 `0x400`，各自独立判断）、ADC1_IN0 轮询采样与 `0x400` 周期上报、8 帧接收环形队列（满时丢最新帧）、发送结果检查与失败计数、恢复前中止挂起邮箱。
+已实现：ABOM=0 软件 Bus-Off 检测与 L1/L2 恢复、ESR/TEC/LEC 快照、报文超时监控（同时覆盖周期报文 `0x0789AB0F` 和 ADC 上报帧 `0x400`，各自独立判断）、ADC1_IN0 轮询采样与 `0x400` 周期上报、8 帧接收环形队列（满时丢最新帧）、发送结果检查与失败计数、恢复前中止挂起邮箱、ISO-TP 单帧/多帧收发（正常寻址 `0x7E0/0x7E8`）、UDS 服务 `0x10/0x3E/0x22/0x2E/0x27`（表驱动分发、会话/安全鉴权、3 次错误锁定 10 秒）。
 
+- [ ] 0x22 当前只支持单 DID；0x2E 只实现 `F1A0` 一个可写 DID，多 DID/变长 DID 尚未支持
+- [ ] 0x27 种子固定 `0x1234`、Key 与 Seed 相同，仅台架用；量产需替换为随机种子和实际种子-密钥算法
+- [ ] 发送板 UDS 测试序列暂未校验响应，只显示 NRC/正响应长度；后续补 `22 F1A0` 回读和逐步响应检查
 - [ ] Bus-Off 恢复不重发故障期间丢弃的报文；故障期间发送失败的事件帧由应用层重试（当前触发/请求帧会一直重试到入邮箱成功）→ 后续补发送队列
 - [ ] 接收队列溢出次数可用 `ulDeviceCan_GetRxOverflowCount()` 查询、发送失败次数可用 `ulDeviceCan_GetTxFailCount()` 查询，两者尚未在 OLED 上显示
 - [ ] ADC 帧第 3 字节的序号目前只发送不统计，接收端尚未用序号计算丢帧数
