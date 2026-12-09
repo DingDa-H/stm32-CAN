@@ -37,6 +37,7 @@
 "stm32-can\uds_mid.o"
 "stm32-can\can_cfg.o"
 "stm32-can\uds_cfg.o"
+"stm32-can\boot_flash.o"
 --library_type=microlib --strict --scatter "STM32-CAN\STM32-CAN.sct"
 --summary_stderr --info summarysizes --map --load_addr_map_info --xref --callgraph --symbols
 --info sizes --info totals --info unused --info veneers

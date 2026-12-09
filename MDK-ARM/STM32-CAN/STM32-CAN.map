@@ -709,6 +709,11 @@ Section Cross References
     uds_mid.o(i.vUdsSetSecurityLevel) refers to uds_mid.o(.data) for s_ucSecurityLevel
     uds_mid.o(i.vUdsSetSeedRequested) refers to uds_mid.o(.data) for s_ucSeedRequested
     uds_mid.o(i.vUdsSetSession) refers to uds_mid.o(.data) for s_ucCurrentSession
+    boot_flash.o(i.ucBootFlashErasePage) refers to stm32f1xx_hal_flash_ex.o(i.HAL_FLASHEx_Erase) for HAL_FLASHEx_Erase
+    boot_flash.o(i.ucBootFlashUnlock) refers to stm32f1xx_hal_flash.o(i.HAL_FLASH_Unlock) for HAL_FLASH_Unlock
+    boot_flash.o(i.ucBootFlashWriteBuffer) refers to boot_flash.o(i.ucBootFlashWriteHalfWord) for ucBootFlashWriteHalfWord
+    boot_flash.o(i.ucBootFlashWriteHalfWord) refers to stm32f1xx_hal_flash.o(i.HAL_FLASH_Program) for HAL_FLASH_Program
+    boot_flash.o(i.vBootFlashLock) refers to stm32f1xx_hal_flash.o(i.HAL_FLASH_Lock) for HAL_FLASH_Lock
     entry.o(.ARM.Collect$$$$00000000) refers (Special) to entry10a.o(.ARM.Collect$$$$0000000D) for __rt_final_cpp
     entry.o(.ARM.Collect$$$$00000000) refers (Special) to entry11a.o(.ARM.Collect$$$$0000000F) for __rt_final_exit
     entry.o(.ARM.Collect$$$$00000000) refers (Special) to entry7b.o(.ARM.Collect$$$$00000008) for _main_clock
@@ -1443,6 +1448,16 @@ Removing Unused input sections from the image.
     Removing uds_mid.o(i.vUdsSetSecurityLevel), (12 bytes).
     Removing uds_mid.o(i.vUdsSetSeedRequested), (12 bytes).
     Removing uds_mid.o(i.vUdsSetSession), (28 bytes).
+    Removing boot_flash.o(.rev16_text), (4 bytes).
+    Removing boot_flash.o(.revsh_text), (4 bytes).
+    Removing boot_flash.o(.rrx_text), (6 bytes).
+    Removing boot_flash.o(i.ucBootFlashErasePage), (80 bytes).
+    Removing boot_flash.o(i.ucBootFlashRead), (64 bytes).
+    Removing boot_flash.o(i.ucBootFlashUnlock), (8 bytes).
+    Removing boot_flash.o(i.ucBootFlashVerify), (76 bytes).
+    Removing boot_flash.o(i.ucBootFlashWriteBuffer), (144 bytes).
+    Removing boot_flash.o(i.ucBootFlashWriteHalfWord), (60 bytes).
+    Removing boot_flash.o(i.vBootFlashLock), (8 bytes).
     Removing dadd.o(.text), (334 bytes).
     Removing dmul.o(.text), (228 bytes).
     Removing ddiv.o(.text), (222 bytes).
@@ -1450,7 +1465,7 @@ Removing Unused input sections from the image.
     Removing cdrcmple.o(.text), (48 bytes).
     Removing depilogue.o(.text), (186 bytes).
 
-470 unused section(s) (total 37809 bytes) removed from the image.
+480 unused section(s) (total 38263 bytes) removed from the image.
 
 ==============================================================================
 
@@ -1482,43 +1497,43 @@ Image Symbol Table
     ../Drivers/STM32F1xx_HAL_Driver/Src/stm32f1xx_hal_tim_ex.c 0x00000000   Number         0  stm32f1xx_hal_tim_ex.o ABSOLUTE
     ../clib/microlib/division.c              0x00000000   Number         0  uldiv.o ABSOLUTE
     ../clib/microlib/division.c              0x00000000   Number         0  uidiv.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry2.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry11a.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry7b.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry8a.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry9b.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry11b.o ABSOLUTE
     ../clib/microlib/init/entry.s            0x00000000   Number         0  entry10b.o ABSOLUTE
     ../clib/microlib/init/entry.s            0x00000000   Number         0  entry10a.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry8b.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry9b.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry9a.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry8a.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry7b.o ABSOLUTE
     ../clib/microlib/init/entry.s            0x00000000   Number         0  entry7a.o ABSOLUTE
     ../clib/microlib/init/entry.s            0x00000000   Number         0  entry5.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry11b.o ABSOLUTE
-    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry9a.o ABSOLUTE
-    ../clib/microlib/longlong.c              0x00000000   Number         0  llshl.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry2.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry8b.o ABSOLUTE
+    ../clib/microlib/init/entry.s            0x00000000   Number         0  entry11a.o ABSOLUTE
     ../clib/microlib/longlong.c              0x00000000   Number         0  llushr.o ABSOLUTE
     ../clib/microlib/longlong.c              0x00000000   Number         0  llsshr.o ABSOLUTE
-    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf2.o ABSOLUTE
-    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf4.o ABSOLUTE
-    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf3.o ABSOLUTE
-    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printfa.o ABSOLUTE
+    ../clib/microlib/longlong.c              0x00000000   Number         0  llshl.o ABSOLUTE
     ../clib/microlib/printf/printf.c         0x00000000   Number         0  printfb.o ABSOLUTE
-    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf6.o ABSOLUTE
+    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf3.o ABSOLUTE
+    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf8.o ABSOLUTE
     ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf7.o ABSOLUTE
     ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf0.o ABSOLUTE
-    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf5.o ABSOLUTE
     ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf1.o ABSOLUTE
-    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf8.o ABSOLUTE
+    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf6.o ABSOLUTE
+    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printfa.o ABSOLUTE
+    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf5.o ABSOLUTE
+    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf4.o ABSOLUTE
+    ../clib/microlib/printf/printf.c         0x00000000   Number         0  printf2.o ABSOLUTE
     ../clib/microlib/printf/stubs.s          0x00000000   Number         0  stubs.o ABSOLUTE
     ../clib/microlib/stdio/fputc.c           0x00000000   Number         0  fputc.o ABSOLUTE
     ../clib/microlib/stdio/semi.s            0x00000000   Number         0  semi.o ABSOLUTE
     ../clib/microlib/stdio/streams.c         0x00000000   Number         0  stdout.o ABSOLUTE
-    ../clib/microlib/string/memcpy.c         0x00000000   Number         0  memcpya.o ABSOLUTE
     ../clib/microlib/string/memcpy.c         0x00000000   Number         0  memcpyb.o ABSOLUTE
+    ../clib/microlib/string/memcpy.c         0x00000000   Number         0  memcpya.o ABSOLUTE
     ../clib/microlib/string/memset.c         0x00000000   Number         0  memseta.o ABSOLUTE
     ../clib/microlib/string/strlen.c         0x00000000   Number         0  strlen.o ABSOLUTE
-    ../clib/microlib/stubs.s                 0x00000000   Number         0  iusesemip.o ABSOLUTE
     ../clib/microlib/stubs.s                 0x00000000   Number         0  iusefp.o ABSOLUTE
+    ../clib/microlib/stubs.s                 0x00000000   Number         0  iusesemip.o ABSOLUTE
     ../fplib/microlib/fpadd.c                0x00000000   Number         0  dadd.o ABSOLUTE
     ../fplib/microlib/fpdiv.c                0x00000000   Number         0  ddiv.o ABSOLUTE
     ../fplib/microlib/fpepilogue.c           0x00000000   Number         0  depilogue.o ABSOLUTE
@@ -1548,6 +1563,7 @@ Image Symbol Table
     ..\User\APP\can_test.c                   0x00000000   Number         0  can_test.o ABSOLUTE
     ..\User\APP\task.c                       0x00000000   Number         0  task.o ABSOLUTE
     ..\User\APP\uds_app.c                    0x00000000   Number         0  uds_app.o ABSOLUTE
+    ..\User\Boot\boot_flash.c                0x00000000   Number         0  boot_flash.o ABSOLUTE
     ..\User\Config\can_cfg.c                 0x00000000   Number         0  can_cfg.o ABSOLUTE
     ..\User\Config\uds_cfg.c                 0x00000000   Number         0  uds_cfg.o ABSOLUTE
     ..\User\Device\adc_device.c              0x00000000   Number         0  adc_device.o ABSOLUTE
@@ -1565,6 +1581,7 @@ Image Symbol Table
     ..\\User\\APP\\can_test.c                0x00000000   Number         0  can_test.o ABSOLUTE
     ..\\User\\APP\\task.c                    0x00000000   Number         0  task.o ABSOLUTE
     ..\\User\\APP\\uds_app.c                 0x00000000   Number         0  uds_app.o ABSOLUTE
+    ..\\User\\Boot\\boot_flash.c             0x00000000   Number         0  boot_flash.o ABSOLUTE
     ..\\User\\Device\\adc_device.c           0x00000000   Number         0  adc_device.o ABSOLUTE
     ..\\User\\Device\\botton.c               0x00000000   Number         0  botton.o ABSOLUTE
     ..\\User\\Device\\can_device.c           0x00000000   Number         0  can_device.o ABSOLUTE
@@ -2180,23 +2197,23 @@ Memory Map of the image
     Exec Addr    Load Addr    Size         Type   Attr      Idx    E Section Name        Object
 
     0x08000000   0x08000000   0x000000ec   Data   RO            3    RESET               startup_stm32f103xb.o
-    0x080000ec   0x080000ec   0x00000000   Code   RO         3957  * .ARM.Collect$$$$00000000  mc_w.l(entry.o)
-    0x080000ec   0x080000ec   0x00000004   Code   RO         4231    .ARM.Collect$$$$00000001  mc_w.l(entry2.o)
-    0x080000f0   0x080000f0   0x00000004   Code   RO         4234    .ARM.Collect$$$$00000004  mc_w.l(entry5.o)
-    0x080000f4   0x080000f4   0x00000000   Code   RO         4236    .ARM.Collect$$$$00000008  mc_w.l(entry7b.o)
-    0x080000f4   0x080000f4   0x00000000   Code   RO         4238    .ARM.Collect$$$$0000000A  mc_w.l(entry8b.o)
-    0x080000f4   0x080000f4   0x00000008   Code   RO         4239    .ARM.Collect$$$$0000000B  mc_w.l(entry9a.o)
-    0x080000fc   0x080000fc   0x00000000   Code   RO         4241    .ARM.Collect$$$$0000000D  mc_w.l(entry10a.o)
-    0x080000fc   0x080000fc   0x00000000   Code   RO         4243    .ARM.Collect$$$$0000000F  mc_w.l(entry11a.o)
-    0x080000fc   0x080000fc   0x00000004   Code   RO         4232    .ARM.Collect$$$$00002712  mc_w.l(entry2.o)
+    0x080000ec   0x080000ec   0x00000000   Code   RO         4020  * .ARM.Collect$$$$00000000  mc_w.l(entry.o)
+    0x080000ec   0x080000ec   0x00000004   Code   RO         4294    .ARM.Collect$$$$00000001  mc_w.l(entry2.o)
+    0x080000f0   0x080000f0   0x00000004   Code   RO         4297    .ARM.Collect$$$$00000004  mc_w.l(entry5.o)
+    0x080000f4   0x080000f4   0x00000000   Code   RO         4299    .ARM.Collect$$$$00000008  mc_w.l(entry7b.o)
+    0x080000f4   0x080000f4   0x00000000   Code   RO         4301    .ARM.Collect$$$$0000000A  mc_w.l(entry8b.o)
+    0x080000f4   0x080000f4   0x00000008   Code   RO         4302    .ARM.Collect$$$$0000000B  mc_w.l(entry9a.o)
+    0x080000fc   0x080000fc   0x00000000   Code   RO         4304    .ARM.Collect$$$$0000000D  mc_w.l(entry10a.o)
+    0x080000fc   0x080000fc   0x00000000   Code   RO         4306    .ARM.Collect$$$$0000000F  mc_w.l(entry11a.o)
+    0x080000fc   0x080000fc   0x00000004   Code   RO         4295    .ARM.Collect$$$$00002712  mc_w.l(entry2.o)
     0x08000100   0x08000100   0x00000024   Code   RO            4    .text               startup_stm32f103xb.o
-    0x08000124   0x08000124   0x00000020   Code   RO         3960    .text               mc_w.l(llushr.o)
-    0x08000144   0x08000144   0x00000024   Code   RO         3962    .text               mc_w.l(memcpya.o)
-    0x08000168   0x08000168   0x00000024   Code   RO         3964    .text               mc_w.l(memseta.o)
-    0x0800018c   0x0800018c   0x00000062   Code   RO         4250    .text               mc_w.l(uldiv.o)
+    0x08000124   0x08000124   0x00000020   Code   RO         4023    .text               mc_w.l(llushr.o)
+    0x08000144   0x08000144   0x00000024   Code   RO         4025    .text               mc_w.l(memcpya.o)
+    0x08000168   0x08000168   0x00000024   Code   RO         4027    .text               mc_w.l(memseta.o)
+    0x0800018c   0x0800018c   0x00000062   Code   RO         4313    .text               mc_w.l(uldiv.o)
     0x080001ee   0x080001ee   0x00000002   PAD
-    0x080001f0   0x080001f0   0x00000024   Code   RO         4263    .text               mc_w.l(init.o)
-    0x08000214   0x08000214   0x0000001e   Code   RO         4266    .text               mc_w.l(llshl.o)
+    0x080001f0   0x080001f0   0x00000024   Code   RO         4326    .text               mc_w.l(init.o)
+    0x08000214   0x08000214   0x0000001e   Code   RO         4329    .text               mc_w.l(llshl.o)
     0x08000232   0x08000232   0x0000005c   Code   RO          374    i.ADC_ConversionStop_Disable  stm32f1xx_hal_adc.o
     0x0800028e   0x0800028e   0x00000002   PAD
     0x08000290   0x08000290   0x00000090   Code   RO          378    i.ADC_Enable        stm32f1xx_hal_adc.o
@@ -2296,17 +2313,17 @@ Memory Map of the image
     0x08002b42   0x08002b42   0x00000002   PAD
     0x08002b44   0x08002b44   0x00000010   Code   RO          194    i.USB_LP_CAN1_RX0_IRQHandler  stm32f1xx_it.o
     0x08002b54   0x08002b54   0x00000004   Code   RO          195    i.UsageFault_Handler  stm32f1xx_it.o
-    0x08002b58   0x08002b58   0x00000030   Code   RO         4178    i.__0snprintf$8     mc_w.l(printf8.o)
+    0x08002b58   0x08002b58   0x00000030   Code   RO         4241    i.__0snprintf$8     mc_w.l(printf8.o)
     0x08002b88   0x08002b88   0x00000010   Code   RO         1145    i.__NVIC_GetPriorityGrouping  stm32f1xx_hal_cortex.o
     0x08002b98   0x08002b98   0x00000028   Code   RO         1146    i.__NVIC_SetPriority  stm32f1xx_hal_cortex.o
-    0x08002bc0   0x08002bc0   0x0000000e   Code   RO         4275    i.__scatterload_copy  mc_w.l(handlers.o)
-    0x08002bce   0x08002bce   0x00000002   Code   RO         4276    i.__scatterload_null  mc_w.l(handlers.o)
-    0x08002bd0   0x08002bd0   0x0000000e   Code   RO         4277    i.__scatterload_zeroinit  mc_w.l(handlers.o)
+    0x08002bc0   0x08002bc0   0x0000000e   Code   RO         4338    i.__scatterload_copy  mc_w.l(handlers.o)
+    0x08002bce   0x08002bce   0x00000002   Code   RO         4339    i.__scatterload_null  mc_w.l(handlers.o)
+    0x08002bd0   0x08002bd0   0x0000000e   Code   RO         4340    i.__scatterload_zeroinit  mc_w.l(handlers.o)
     0x08002bde   0x08002bde   0x00000002   PAD
-    0x08002be0   0x08002be0   0x00000410   Code   RO         4184    i._printf_core      mc_w.l(printf8.o)
-    0x08002ff0   0x08002ff0   0x00000024   Code   RO         4185    i._printf_post_padding  mc_w.l(printf8.o)
-    0x08003014   0x08003014   0x0000002e   Code   RO         4186    i._printf_pre_padding  mc_w.l(printf8.o)
-    0x08003042   0x08003042   0x00000016   Code   RO         4187    i._snputc           mc_w.l(printf8.o)
+    0x08002be0   0x08002be0   0x00000410   Code   RO         4247    i._printf_core      mc_w.l(printf8.o)
+    0x08002ff0   0x08002ff0   0x00000024   Code   RO         4248    i._printf_post_padding  mc_w.l(printf8.o)
+    0x08003014   0x08003014   0x0000002e   Code   RO         4249    i._printf_pre_padding  mc_w.l(printf8.o)
+    0x08003042   0x08003042   0x00000016   Code   RO         4250    i._snputc           mc_w.l(printf8.o)
     0x08003058   0x08003058   0x00000014   Code   RO         3336    i.emBtnGetCurEvent  botton.o
     0x0800306c   0x0800306c   0x00000014   Code   RO         3337    i.emBtnGetCurStatus  botton.o
     0x08003080   0x08003080   0x00000014   Code   RO         3338    i.emBtnGetLastStatus  botton.o
@@ -2383,7 +2400,7 @@ Memory Map of the image
     0x080049d4   0x080049d4   0x000017c0   Data   RO         3320    .constdata          oled_font.o
     0x08006194   0x08006194   0x0000003c   Data   RO         3771    .constdata          can_tp_mid.o
     0x080061d0   0x080061d0   0x00000020   Data   RO         3936    .constdata          can_cfg.o
-    0x080061f0   0x080061f0   0x00000020   Data   RO         4273    Region$$Table       anon$$obj.o
+    0x080061f0   0x080061f0   0x00000020   Data   RO         4336    Region$$Table       anon$$obj.o
 
 
     Execution Region RW_IRAM1 (Exec base: 0x20000000, Load base: 0x08006210, Size: 0x00000d48, Max: 0x00005000, ABSOLUTE)

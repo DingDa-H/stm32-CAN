@@ -336,7 +336,7 @@
               <MiscControls></MiscControls>
               <Define>USE_HAL_DRIVER,STM32F103xB</Define>
               <Undefine></Undefine>
-              <IncludePath>../Core/Inc;../Drivers/STM32F1xx_HAL_Driver/Inc;../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F1xx/Include;../Drivers/CMSIS/Include;../User/APP;../User/Device;../User/Middle;../User/Config</IncludePath>
+              <IncludePath>../Core/Inc;../Drivers/STM32F1xx_HAL_Driver/Inc;../Drivers/STM32F1xx_HAL_Driver/Inc/Legacy;../Drivers/CMSIS/Device/ST/STM32F1xx/Include;../Drivers/CMSIS/Include;../User/APP;../User/Device;../User/Middle;../User/Config;..\User\Boot</IncludePath>
             </VariousControls>
           </Cads>
           <Aads>
@@ -924,6 +924,21 @@
               <FileName>uds_cfg.h</FileName>
               <FileType>5</FileType>
               <FilePath>..\User\Config\uds_cfg.h</FilePath>
+            </File>
+          </Files>
+        </Group>
+        <Group>
+          <GroupName>User/Boot</GroupName>
+          <Files>
+            <File>
+              <FileName>boot_flash.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>..\User\Boot\boot_flash.c</FilePath>
+            </File>
+            <File>
+              <FileName>boot_flash.h</FileName>
+              <FileType>5</FileType>
+              <FilePath>..\User\Boot\boot_flash.h</FilePath>
             </File>
           </Files>
         </Group>
