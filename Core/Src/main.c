@@ -77,7 +77,10 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-
+	/* 1. 告诉单片机，中断向量表搬家到了 App 区 */
+    SCB->VTOR = BOOT_APP_BASE_ADDR;
+    /* 2. 确保全局中断开启（Bootloader 跳过来的时候是关着的） */
+    __enable_irq();
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/

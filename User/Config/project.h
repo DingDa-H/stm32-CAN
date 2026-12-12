@@ -57,4 +57,10 @@
 
 #define CAN_NODE_ROLE          		CAN_NODE_SENDER   				/* 当前节点类型 */
 
+/* ============ Bootloader 内存分区配置 ============ */
+#define BOOT_APP_BASE_ADDR   0x08004000U   // App 起始地址 (16KB 处)
+#define BOOT_APP_END_ADDR    0x0800FBFFU   // App 结束地址 (47KB 处)
+#define BOOT_META_ADDR       0x0800FC00U   // 元数据页
+#define BOOT_WAIT_MS         1000U         // 启动等待时间
+
 #endif
