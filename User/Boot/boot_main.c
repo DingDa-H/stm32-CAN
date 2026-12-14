@@ -35,6 +35,13 @@ void vBootJumpToApp(void)
     __disable_irq();
     SysTick->CTRL = 0;
     
+	// 清除所有可能挂起的中断标志位
+    SCB->ICSR = SCB_ICSR_PENDSTCLR_Msk; // 清除 SysTick 挂起位
+    NVIC->ICER[0] = 0xFFFFFFFFU;        // 关闭所有外部中断
+    NVIC->ICER[1] = 0xFFFFFFFFU;
+    NVIC->ICPR[0] = 0xFFFFFFFFU;        // 清除所有外部中断的挂起标志
+    NVIC->ICPR[1] = 0xFFFFFFFFU;
+	
     // 4. 重定向向量表
     SCB->VTOR = BOOT_APP_BASE_ADDR;
     

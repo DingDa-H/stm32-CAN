@@ -77,10 +77,8 @@ int main(void)
 {
 
   /* USER CODE BEGIN 1 */
-	/* 1. 告诉单片机，中断向量表搬家到了 App 区 */
+	/* 1. 重定向中断向量表（必须在任何中断触发前执行） */
     SCB->VTOR = BOOT_APP_BASE_ADDR;
-    /* 2. 确保全局中断开启（Bootloader 跳过来的时候是关着的） */
-    __enable_irq();
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -89,7 +87,8 @@ int main(void)
   HAL_Init();
 
   /* USER CODE BEGIN Init */
-
+    /* 2. 此时 HAL_Init 已配置好 SysTick，开全局中断（Bootloader 跳过来的时候是关着的） */
+    __enable_irq();
   /* USER CODE END Init */
 
   /* Configure the system clock */
