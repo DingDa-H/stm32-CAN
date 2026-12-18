@@ -18,13 +18,17 @@
 	
 /* ============ UDS 服务 ID (SID) ============ */	
 #define UDS_SID_DIAG_SESSION    					0x10U	 		// 会话控制
-#define UDS_SID_ECU_RESET       					0x11U	
 #define UDS_SID_READ_DATA_BY_ID 					0x22U	 		// 按标识符读数据
 #define UDS_SID_SECURITY_ACCESS 					0x27U	
 #define UDS_SID_TESTER_PRESENT  					0x3EU	 		// 维持诊断会话 + 保持安全解锁状态，防止超时自动退回默认会话。
 #define UDS_SID_NEGATIVE_RESP   					0x7FU	
 #define UDS_SID_WRITE_DATA_BY_ID					0x2EU   		// 0x2E 服务
 #define UDS_SID_ECU_RESET							0x11U			// 复位 服务
+#define UDS_SID_ROUTINE_CONTROL              		0x31U   		// UDS 服务：例程控制（RoutineControl），用于启动/停止/查询自定义例程，如擦除、自检、版本校验等
+#define UDS_SID_REQUEST_DOWNLOAD      				0x34U			// 请求下载
+#define UDS_SID_TRANSFER_DATA         				0x36U			// 传输数据服务
+#define UDS_SID_REQUEST_TRANSFER_EXIT 				0x37U			// 请求退出下载
+
 
 /* ============ UDS 会话类型 ============ */	
 #define UDS_SESSION_DEFAULT     					0x01U	
@@ -51,6 +55,8 @@
 #define UDS_NRC_REQUIRED_TIME_DELAY     			0x37U   		// 延时未到
 #define UDS_NRC_EXCEED_NUM_OF_ATTEMPTS  			0x36U   		// 尝试次数超限
 #define UDS_NRC_REQUEST_SEQUENCE_ERROR 				0x24U   		// 请求序列错误，消息顺序不对
+#define UDS_NRC_GENERAL_PROGRAMMING_FAILURE			0x72U			// 通用编程失败,刷写、Flash 操作（擦除、写入）的时候出错
+#define UDS_NRC_WRONG_BLOCK_SEQUENCE_COUNTER 		0x73U   		// 否定响应码：块序号错误，传输数据块时序号不连续、跳号、重复
 
 
 /* ============ 常用数据标识符 (DID) ============ */

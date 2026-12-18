@@ -31,5 +31,6 @@ uint8_t ucBootIsResetRequested(void);
 void vBootUdsInit(void);
 
 uint8_t ucBootIsSecurityUnlocked(void);
+
 #endif
 

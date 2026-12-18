@@ -271,12 +271,13 @@ void vCanAppSenderTask(void)
         }
 #endif
 		
-		s_ucTestStep = 1;
-		s_ulLastTick = HAL_GetTick(); // 立即触发第一步
+		s_ucTestStep = 1U;
+		s_ulLastTick = HAL_GetTick() - 3000U;   // 第一步立即发
 		vBtnEventClear(BUTTON_UP);
-		vOledWriteStringToBuffer(30, 0, (uint8_t*)"Auto Test Start", emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+
+		vOledWriteStringToBuffer(30, 48, (uint8_t*)"M4 Test     ",
+			emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
 		vOledRefreshFromBuffer(OLED);
-		
 		// 构造单帧 0x10 03 请求 (ID: 0x7E0)
 //		stCanTxParamTdf stDiagReq;
 //		    
@@ -299,72 +300,98 @@ void vCanAppSenderTask(void)
 		vBtnEventClear(BUTTON_UP);
 	}
 	
-	// 2. 按键触发发送（Bootloader M3 自动测试序列）
-	if (emEventUp == emBtnEvent_Click)
-	{
-		s_ucTestStep = 1U;
-		// 减 3000U，让第一步立即发出，不用等 3 秒
-		s_ulLastTick = HAL_GetTick() - 3000U;
-		vBtnEventClear(BUTTON_UP);
-		vOledWriteStringToBuffer(30, 48, (uint8_t*)"Boot Test   ", emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
-		vOledRefreshFromBuffer(OLED);
-	}
+	// 2. 按键触发发送（Bootloader M4 下载测试序列）
 
-	// 每 3 秒发下一步
 	if ((s_ucTestStep > 0U) && ((HAL_GetTick() - s_ulLastTick) >= 3000U))
 	{
 		stCanTxParamTdf stDiagReq;
 		uint8_t test_data[8] = {0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55};
 		char acLine[24];
+		uint8_t ucSendSingle = 1U;   // 1: 用单帧发送；0: 已经用 ISO-TP 发送
 
-		stDiagReq.ulID = CAN_ID_DIAG_REQ;
-		stDiagReq.ucDLC = 8;
+		stDiagReq.ulID    = CAN_ID_DIAG_REQ;
+		stDiagReq.ucDLC   = 8U;
 		stDiagReq.pucData = test_data;
-		stDiagReq.ulIDE = CAN_ID_STD;
-		stDiagReq.ulRTR = CAN_RTR_DATA;
+		stDiagReq.ulIDE   = CAN_ID_STD;
+		stDiagReq.ulRTR   = CAN_RTR_DATA;
 
 		switch (s_ucTestStep)
 		{
-			case 1U: // 立即：进编程会话 10 02
+			case 1U: // 立即：进编程会话
 				test_data[0] = 0x02; test_data[1] = 0x10; test_data[2] = 0x02;
 				snprintf(acLine, sizeof(acLine), "Send 10 02");
 				s_ucTestStep = 2U;
 				break;
 
-			case 2U: // 3 秒后：心跳 3E 00
+			case 2U: // 3s：心跳
 				test_data[0] = 0x02; test_data[1] = 0x3E; test_data[2] = 0x00;
 				snprintf(acLine, sizeof(acLine), "Send 3E 00");
 				s_ucTestStep = 3U;
 				break;
 
-			case 3U: // 6 秒后：请求种子 27 01
+			case 3U: // 6s：请求种子
 				test_data[0] = 0x02; test_data[1] = 0x27; test_data[2] = 0x01;
 				snprintf(acLine, sizeof(acLine), "Send 27 01");
 				s_ucTestStep = 4U;
 				break;
 
-			case 4U: // 9 秒后：发送密钥 27 02 12 34
+			case 4U: // 9s：发送密钥 12 34
 				test_data[0] = 0x04; test_data[1] = 0x27; test_data[2] = 0x02;
 				test_data[3] = 0x12; test_data[4] = 0x34;
 				snprintf(acLine, sizeof(acLine), "Send 27 02");
 				s_ucTestStep = 5U;
 				break;
 
-			case 5U: // 12 秒后：ECU 复位 11 01
+			case 5U: // 12s：擦除 App + 元数据页
+				test_data[0] = 0x04; test_data[1] = 0x31; test_data[2] = 0x01;
+				test_data[3] = 0xFF; test_data[4] = 0x00;
+				snprintf(acLine, sizeof(acLine), "Send 31 Erase");
+				s_ucTestStep = 6U;
+				break;
+
+			case 6U: // 15s：RequestDownload，11 字节，走 ISO-TP 多帧
+			{
+				static const uint8_t test_34_req[11] = {
+					0x34U, 0x00U, 0x44U,
+					0x08U, 0x00U, 0x40U, 0x00U,   // 地址 0x08004000，大端
+					0x00U, 0x00U, 0x04U, 0x00U    // 长度 0x400，大端
+				};
+
+				if (ucCanTpTransmit(CAN_ID_DIAG_REQ, test_34_req, sizeof(test_34_req)) == 0U)
+				{
+					snprintf(acLine, sizeof(acLine), "Send 34 ReqDl");
+				}
+				else
+				{
+					snprintf(acLine, sizeof(acLine), "34 TP Fail");
+				}
+
+				ucSendSingle = 0U;   // 已经用 ISO-TP 发过，不再发单帧
+				s_ucTestStep = 7U;
+				break;
+			}
+
+			case 7U: // 18s：ECU 复位
 				test_data[0] = 0x02; test_data[1] = 0x11; test_data[2] = 0x01;
 				snprintf(acLine, sizeof(acLine), "Send 11 01");
-				s_ucTestStep = 0U; // 测试结束
+				s_ucTestStep = 0U;
 				break;
 
 			default:
+				ucSendSingle = 0U;
 				s_ucTestStep = 0U;
 				break;
 		}
 
-		(void)ucDeviceCan_Transmit(&stDiagReq);
+		if (ucSendSingle == 1U)
+		{
+			(void)ucDeviceCan_Transmit(&stDiagReq);
+		}
+
 		s_ulLastTick = HAL_GetTick();
 
-		vOledWriteStringToBuffer(30, 36, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+		vOledWriteStringToBuffer(30, 36, (uint8_t*)acLine,
+			emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
 		vOledRefreshFromBuffer(OLED);
 	}
 	

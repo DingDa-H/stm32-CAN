@@ -63,4 +63,5 @@
 #define BOOT_META_ADDR       0x0800FC00U   // 元数据页
 #define BOOT_WAIT_MS         1000U         // 启动等待时间
 
+#define BOOT_APP_SIZE   	(BOOT_APP_END_ADDR - BOOT_APP_BASE_ADDR + 1U)	//  App 区总大小宏
 #endif

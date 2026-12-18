@@ -2,6 +2,10 @@
 #include "boot_uds.h"
 #include "uds_cfg.h"
 #include "stm32f1xx_hal.h"
+#include "boot_flash.h"
+#include "can_tp_mid.h"
+#include "can_cfg.h"
+#include "project.h"
 
 static uint8_t  s_ucBootSession 		= 0x01U;            // 0x01 默认会话，0x02 编程会话
 static uint16_t s_usBootSeed 			= 0x1234U;          // 固定测试种子
@@ -11,6 +15,28 @@ static uint8_t  s_ucBootFailedAttempts 	= 0U;          		// 密钥失败次数
 static uint32_t s_ulBootLockoutTick 	= 0U;             	// 锁定起始时间戳
 
 static uint8_t s_ucBootResetPending 	= 0U;				// 0x11 复位请求标志
+
+
+/**
+ * @brief  Bootloader 程序下载状态枚举
+ */
+typedef enum
+{
+    emBootProgIdle = 0U,        							// 空闲状态，等待 0x34 请求开始下载
+    emBootProgErased,            							// 已完成 Flash 擦除，等待接收数据块
+    emBootProgDownloading,       							// 正在接收 0x36 数据块
+    emBootProgDone               							// 全部数据接收写入完成
+} emBootProgStateTdf;
+
+static emBootProgStateTdf s_emBootProgState = emBootProgIdle;  	// 下载状态机状态
+static uint32_t s_ulProgTargetAddr  = 0U;                      	// 下载目标 Flash 起始地址
+static uint32_t s_ulProgTotalLen    = 0U;                      	// 本次程序总长度（来自 0x34）
+static uint32_t s_ulProgReceivedLen = 0U;                      	// 已经接收并写入的字节累计长度
+static uint8_t  s_ucProgExpectedSeq = 1U;                      	// 期望收到的 0x36 块序列号
+
+/* 为后续 0x36 奇数长度缓存预留，本轮先定义并初始化 */
+static uint8_t  s_ucProgTailData    = 0U;                     	// 半字写入缓存：上一轮遗留的单字节
+static uint8_t  s_ucProgTailValid   = 0U;                     	// 遗留单字节是否有效标志
 
 /**
  * @brief   Bootloader UDS 模块初始化
@@ -26,6 +52,14 @@ void vBootUdsInit(void)
     s_ucBootFailedAttempts 		= 0U;
     s_ulBootLockoutTick 		= HAL_GetTick() - UDS_SEC_LOCKOUT_DELAY_MS;
 	s_ucBootResetPending 		= 0U;
+	
+	s_emBootProgState   		= emBootProgIdle;
+	s_ulProgTargetAddr  		= 0U;
+	s_ulProgTotalLen    		= 0U;
+	s_ulProgReceivedLen 		= 0U;
+	s_ucProgExpectedSeq 		= 1U;
+	s_ucProgTailData    		= 0U;
+	s_ucProgTailValid   		= 0U;
 }
 
 uint8_t ucBootIsResetRequested(void)
@@ -48,7 +82,7 @@ uint8_t ucBootIsProgrammingRequested(void)
  * @param   pucResp      指向响应数据输出缓冲区（用于填充肯定响应）
  * @param   pusRespLen   输入输出参数：入参为响应缓冲区最大容量，返回时更新为实际肯定响应长度
  * @retval  返回 UDS 否定响应码 (NRC)：0U 表示处理成功并生成肯定响应；非 0U 表示失败对应的 NRC 错误码
- * @note    仅用于 Bootloader 阶段，支持 0x10、0x27、0x3E 等基础诊断服务，不依赖 App 层业务
+ * @note    仅用于 Bootloader 阶段，支持 0x10、0x27、0x3E 、0x31等基础诊断服务，不依赖 App 层业务
  */
 uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t usReqLen, uint8_t *pucResp, uint16_t *pusRespLen)
 {
@@ -299,6 +333,172 @@ uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t us
         pucResp[0] = 0x51U;
         pucResp[1] = 0x01U;
         *pusRespLen = 2U;
+        return 0U;
+    }
+	
+	    // 0x31 RoutineControl 擦除
+    if (ucSid == UDS_SID_ROUTINE_CONTROL)
+    {
+        // 1. 长度校验：31 01 FF 00 共 4 字节
+        if (usReqLen != 4U)
+        {
+            return UDS_NRC_INCORRECT_LENGTH;
+        }
+
+        // 2. 权限校验：必须在编程会话且已解锁
+        if (s_ucBootSession != 0x02U)
+        {
+            return UDS_NRC_CONDITIONS_NOT_CORRECT;
+        }
+        if (ucBootIsSecurityUnlocked() != 1U)
+        {
+            return UDS_NRC_SECURITY_DENIED;
+        }
+
+        // 3. 子功能校验：只支持 0x01 StartRoutine
+        if (pucReq[1] != 0x01U)
+        {
+            return UDS_NRC_SUB_FUNC_NOT_SUPPORTED;
+        }
+
+        // 4. RID 校验：只支持 FF 00 擦除例程
+        if ((pucReq[2] != 0xFFU) || (pucReq[3] != 0x00U))
+        {
+            return UDS_NRC_REQUEST_OUT_OF_RANGE;
+        }
+
+        // 5. 响应缓冲区校验：肯定响应需要 4 字节
+        if (*pusRespLen < 4U)
+        {
+            return UDS_NRC_RESPONSE_TOO_LONG;
+        }
+
+        // 6. 先发送 7F 31 78 响应挂起
+        // 若返回非 0U，表示发送失败
+        uint8_t aucPending[3] = {0x7FU, 0x31U, 0x78U};
+		if(ucCanTpTransmit(CAN_ID_DIAG_RESP, aucPending, 3U) != 0U)
+		{
+			return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+		}
+        // 7. 清理全部刷写状态
+        s_emBootProgState 	= emBootProgIdle;
+		s_ulProgTargetAddr  = 0U;                      	// 下载目标 Flash 起始地址
+		s_ulProgTotalLen    = 0U;                      	// 本次程序总长度（来自 0x34）
+		s_ulProgReceivedLen = 0U;                      	// 已经接收并写入的字节累计长度
+		s_ucProgExpectedSeq = 1U;                      	// 期望收到的 0x36 块序列号
+
+		s_ucProgTailData    = 0U;                     	// 半字写入缓存：上一轮遗留的单字节
+		s_ucProgTailValid   = 0U;
+
+        // 8. 解锁 Flash 并擦除元数据页 + App 区
+        if(ucBootFlashUnlock() != 0U) return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+
+		// 元数据页擦除失败
+		if(ucBootFlashErasePage(BOOT_META_ADDR) != 0U)
+		{
+			vBootFlashLock();
+			return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+		}
+		// 擦除App 区
+		for (uint32_t ulAddr = BOOT_APP_BASE_ADDR; ulAddr <= BOOT_APP_END_ADDR; ulAddr += 0x400U)
+		{
+			if(ucBootFlashErasePage(ulAddr) != 0U)
+			{
+				vBootFlashLock();
+				return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+			}
+		}
+		vBootFlashLock();								//上锁
+        // 9. 擦除成功，状态切到 emBootProgErased
+        s_emBootProgState = emBootProgErased;
+
+        // 10. 组装肯定响应 71 01 FF 00
+        pucResp[0] = 0x71U;
+        pucResp[1] = 0x01U;
+        pucResp[2] = 0xFFU;
+        pucResp[3] = 0x00U;
+        *pusRespLen = 4U;
+        return 0U;
+    }
+	    // 0x34 RequestDownload	请求下载
+    if (ucSid == UDS_SID_REQUEST_DOWNLOAD)
+    {
+        // 1. 长度校验：34 00 44 addr4 size4 共 11 字节
+        if (usReqLen != 11U)
+        {
+            return UDS_NRC_INCORRECT_LENGTH;
+        }
+
+        // 2. 会话与安全校验
+        if (s_ucBootSession != 0x02U)
+        {
+            return UDS_NRC_CONDITIONS_NOT_CORRECT;
+        }
+        if (ucBootIsSecurityUnlocked() != 1U)
+        {
+            return UDS_NRC_SECURITY_DENIED;
+        }
+
+        // 3. 必须已经完成 0x31 擦除
+        if (s_emBootProgState != emBootProgErased)
+        {
+            return UDS_NRC_REQUEST_SEQUENCE_ERROR;
+        }
+
+        // 4. 0x34 报文第 2 字节`dataFormatIdentifier(DFI)`、第 3 字节addressAndLengthFormatIdentifier 校验
+        if (pucReq[1] != 0x00U)
+        {
+            return UDS_NRC_REQUEST_OUT_OF_RANGE;
+        }
+        if (pucReq[2] != 0x44U)
+        {
+            return UDS_NRC_REQUEST_OUT_OF_RANGE;
+        }
+
+        // 5. 大端解析 4 字节地址和 4 字节长度
+        // 按大端拼出 ulProgAddr 和 ulProgSize
+		uint32_t ulProgAddr = ((uint32_t)pucReq[3] << 24) |
+                      ((uint32_t)pucReq[4] << 16) |
+                      ((uint32_t)pucReq[5] << 8)  |
+                      ((uint32_t)pucReq[6]);
+
+		uint32_t ulProgSize = ((uint32_t)pucReq[7] << 24) |
+                      ((uint32_t)pucReq[8] << 16) |
+                      ((uint32_t)pucReq[9] << 8)  |
+                      ((uint32_t)pucReq[10]);
+
+        // 6. 地址与长度范围校验
+        if(ulProgAddr != BOOT_APP_BASE_ADDR) return UDS_NRC_REQUEST_OUT_OF_RANGE;;
+		
+		if ((ulProgSize == 0U) || (ulProgSize > BOOT_APP_SIZE))
+		{
+			return UDS_NRC_REQUEST_OUT_OF_RANGE;
+		}
+
+        // 7. 响应缓冲区校验：肯定响应需要 4 字节
+        if (*pusRespLen < 4U)
+        {
+            return UDS_NRC_RESPONSE_TOO_LONG;
+        }
+
+        // 8. 保存下载状态
+        // 设置目标地址、总长度；
+        s_ulProgTargetAddr  = ulProgAddr;
+		s_ulProgTotalLen    = ulProgSize;
+		
+		// 清空已接收长度、期望序列号置 1、清空尾字节缓存；
+		s_ulProgReceivedLen = 0U;
+		s_ucProgExpectedSeq = 1U;
+		s_ucProgTailData    = 0U;
+		s_ucProgTailValid	= 0U;
+		// 状态切到 emBootProgDownloading (正在接收 0x36 数据块
+		s_emBootProgState = emBootProgDownloading;
+        // 9. 肯定响应 74 20 00 40
+        pucResp[0] = 0x74U;
+        pucResp[1] = 0x20U;
+        pucResp[2] = 0x00U;
+        pucResp[3] = 0x40U;
+        *pusRespLen = 4U;
         return 0U;
     }
     return UDS_NRC_SERVICE_NOT_SUPPORTED;
