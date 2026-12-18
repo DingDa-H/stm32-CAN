@@ -164,7 +164,7 @@ void vDeviceCan_ClearBusOffFlag(void)
     s_ucBusOffFlag = 0U;
 }
 /**
- * @brief 		CAN 接收帧出队
+ * @brief 		CAN 接收帧出队（读数据的）
  * @param 		pstFrame 应用层传入的空结构体指针，用于接收出队的数据
  * @retval 		1U 表示队列不为空， 0U 表示队列为空
  * @note 		非阻塞接口。从硬件接收环形队列中取出最旧的一帧，

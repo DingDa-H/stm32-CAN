@@ -1,5 +1,56 @@
 #include "stm32f1xx_hal.h"
 #include "project.h"
+#include "can_device.h"
+#include "can_tp_mid.h"
+
+#include "boot_uds.h"
+
+CAN_HandleTypeDef hcan;
+
+// CAN 接收中断和状态改变中断的入口函数
+void USB_LP_CAN1_RX0_IRQHandler(void)
+{
+    HAL_CAN_IRQHandler(&hcan);
+}
+
+void CAN1_SCE_IRQHandler(void)
+{
+    HAL_CAN_IRQHandler(&hcan);
+}
+
+// CAN 硬件初始化
+void vBootCanInit(void)
+{
+    hcan.Instance = CAN1;
+
+    hcan.Init.Prescaler = 6;
+    hcan.Init.SyncJumpWidth = CAN_SJW_2TQ;
+    hcan.Init.TimeSeg1 = CAN_BS1_8TQ;
+    hcan.Init.TimeSeg2 = CAN_BS2_3TQ;
+    hcan.Init.Mode = CAN_MODE_NORMAL;
+	hcan.Init.TimeTriggeredMode = DISABLE;
+	hcan.Init.AutoBusOff = DISABLE;
+	hcan.Init.AutoWakeUp = DISABLE;
+	hcan.Init.AutoRetransmission = ENABLE;
+	hcan.Init.ReceiveFifoLocked = DISABLE;
+	hcan.Init.TransmitFifoPriority = DISABLE;
+    HAL_CAN_Init(&hcan);
+    
+    // 全通滤波（为了先测通，接收所有报文）
+    CAN_FilterTypeDef sFilterConfig = {0};
+    sFilterConfig.FilterBank = 0;
+    sFilterConfig.FilterMode = CAN_FILTERMODE_IDMASK;
+    sFilterConfig.FilterScale = CAN_FILTERSCALE_32BIT;
+    sFilterConfig.FilterActivation = ENABLE;
+    HAL_CAN_ConfigFilter(&hcan, &sFilterConfig);
+    
+    vCanDeviceStart();
+}
+
+
+
+
+
 
 // 函数指针类型
 typedef void (*pFunction)(void);
@@ -31,6 +82,14 @@ void vBootJumpToApp(void)
         return; // 不合法，死等
     }
     
+	// 停 CAN，并取消中断通知
+	if (hcan.Instance == CAN1)
+	{
+		(void)HAL_CAN_DeactivateNotification(&hcan,
+			CAN_IT_RX_FIFO0_MSG_PENDING | CAN_IT_BUSOFF | CAN_IT_ERROR);
+		(void)HAL_CAN_Stop(&hcan);
+	}
+	
     // 3. 跳转准备：关中断，关 SysTick
     __disable_irq();
     SysTick->CTRL = 0;
@@ -58,13 +117,84 @@ int main(void)
     HAL_Init();
     SystemClock_Config();
     
-    // 稍等片刻，检查 App 是否有效并跳转
-    HAL_Delay(10); 
-    vBootJumpToApp();
+	// 1. 初始化 CAN 和 TP 协议栈、UDS初始化
+    vBootCanInit();
+    vCanTpInit();
+	vBootUdsInit();
+	
+    uint32_t start_tick = HAL_GetTick();
+    uint8_t is_jump_checked = 0U; 		// 是否已经尝试过跳转
 
     // 如果代码能走到这里，说明没有合法的 App，死循环等待刷写
     while (1)
     {
+		vCanTpMainFunction();			//轮询处理 CAN 报文
+		
+		stCanRxFrameTdf stFrame;
+		
+		//读取数据
+        while (ucDeviceCan_ReadRxFrame(&stFrame) == 1U)
+        {
+            if (stFrame.stHeader.StdId == CAN_ID_DIAG_REQ)
+            {
+				//Tp的组包函数
+                vCanTpRxIndication(&stFrame);
+            }
+        }
+		 // --- 第二步：如果收到完整请求，分发处理 ---
+        uint8_t reqBuf[64];
+        uint16_t reqLen = 0U;
+        if (ucCanTpGetMessage(reqBuf, sizeof(reqBuf), &reqLen) == 1U)
+        {
+            uint8_t respBuf[64];
+            uint16_t respLen = (uint16_t)sizeof(respBuf);
+			uint8_t ucNrc;
+			
+			//调用UDS 函数，并发送响应
+			ucNrc = ucBootHandleUdsService(reqBuf[0], reqBuf, reqLen, respBuf, &respLen);
+
+			if (ucNrc == 0U)
+			{
+				if (respLen > 0U)
+				{
+					(void)ucCanTpTransmit(CAN_ID_DIAG_RESP, respBuf, respLen);
+				}
+			}
+			else
+			{
+				respBuf[0] = 0x7FU;
+				respBuf[1] = reqBuf[0];
+				respBuf[2] = ucNrc;
+				(void)ucCanTpTransmit(CAN_ID_DIAG_RESP, respBuf, 3U);
+			}
+					
+            
+        }
+		
+		// 如果业务层请求了复位，等响应发出后再复位
+        if (ucBootIsResetRequested() == 1U)
+        {
+            // 等待 CAN 发送完成；单帧 8 字节在 500kbps 下远小于 50ms
+            HAL_Delay(50U);
+
+            // 执行系统复位，重新从 Bootloader 启动
+            NVIC_SystemReset();
+        }
+		
+		// --- 第三步：判断是否要留在 Bootloader ---
+        // 如果进了编程会话就留在Bootloader
+        if (ucBootIsProgrammingRequested() == 1U)
+        {
+            continue; 					// 强制不往下走跳转逻辑
+        }
+        
+        // --- 第四步：1 秒等待机制 ---
+        // 如果还没检查过跳转，且当前时间 - 上电时间 >= BOOT_WAIT_MS (1000ms)
+        if ((is_jump_checked == 0U) && (HAL_GetTick() - start_tick >= BOOT_WAIT_MS))
+        {
+            is_jump_checked = 1U;
+            vBootJumpToApp(); 			// 如果 App 合法就跳走；不合法就会 return 回来，继续 while
+        }
     }
 }
 

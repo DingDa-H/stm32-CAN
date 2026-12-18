@@ -24,7 +24,8 @@
 #define UDS_SID_TESTER_PRESENT  					0x3EU	 		// 维持诊断会话 + 保持安全解锁状态，防止超时自动退回默认会话。
 #define UDS_SID_NEGATIVE_RESP   					0x7FU	
 #define UDS_SID_WRITE_DATA_BY_ID					0x2EU   		// 0x2E 服务
-	
+#define UDS_SID_ECU_RESET							0x11U			// 复位 服务
+
 /* ============ UDS 会话类型 ============ */	
 #define UDS_SESSION_DEFAULT     					0x01U	
 #define UDS_SESSION_PROGRAMMING 					0x02U	

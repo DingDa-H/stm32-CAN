@@ -299,50 +299,71 @@ void vCanAppSenderTask(void)
 		vBtnEventClear(BUTTON_UP);
 	}
 	
-	// 2. 非阻塞状态机：每 3 秒发一条报文
-	if (s_ucTestStep > 0 && (HAL_GetTick() - s_ulLastTick >= 3000U))
+	// 2. 按键触发发送（Bootloader M3 自动测试序列）
+	if (emEventUp == emBtnEvent_Click)
+	{
+		s_ucTestStep = 1U;
+		// 减 3000U，让第一步立即发出，不用等 3 秒
+		s_ulLastTick = HAL_GetTick() - 3000U;
+		vBtnEventClear(BUTTON_UP);
+		vOledWriteStringToBuffer(30, 48, (uint8_t*)"Boot Test   ", emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+		vOledRefreshFromBuffer(OLED);
+	}
+
+	// 每 3 秒发下一步
+	if ((s_ucTestStep > 0U) && ((HAL_GetTick() - s_ulLastTick) >= 3000U))
 	{
 		stCanTxParamTdf stDiagReq;
 		uint8_t test_data[8] = {0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55};
 		char acLine[24];
-		
+
 		stDiagReq.ulID = CAN_ID_DIAG_REQ;
 		stDiagReq.ucDLC = 8;
 		stDiagReq.pucData = test_data;
 		stDiagReq.ulIDE = CAN_ID_STD;
 		stDiagReq.ulRTR = CAN_RTR_DATA;
-		
+
 		switch (s_ucTestStep)
 		{
-			case 1: // 第 0 秒（立即）：进扩展会话
-				test_data[0] = 0x02; test_data[1] = 0x10; test_data[2] = 0x03;
-				snprintf(acLine, sizeof(acLine), "Send 10 03");
-				s_ucTestStep = 2;
+			case 1U: // 立即：进编程会话 10 02
+				test_data[0] = 0x02; test_data[1] = 0x10; test_data[2] = 0x02;
+				snprintf(acLine, sizeof(acLine), "Send 10 02");
+				s_ucTestStep = 2U;
 				break;
-				
-			case 2: // 第 3 秒：请求种子
+
+			case 2U: // 3 秒后：心跳 3E 00
+				test_data[0] = 0x02; test_data[1] = 0x3E; test_data[2] = 0x00;
+				snprintf(acLine, sizeof(acLine), "Send 3E 00");
+				s_ucTestStep = 3U;
+				break;
+
+			case 3U: // 6 秒后：请求种子 27 01
 				test_data[0] = 0x02; test_data[1] = 0x27; test_data[2] = 0x01;
 				snprintf(acLine, sizeof(acLine), "Send 27 01");
-				s_ucTestStep = 3;
+				s_ucTestStep = 4U;
 				break;
-				
-			case 3: // 第 6 秒：发送密钥 (12 34)
-				test_data[0] = 0x04; test_data[1] = 0x27; test_data[2] = 0x02; test_data[3] = 0x12; test_data[4] = 0x34;
-				snprintf(acLine, sizeof(acLine), "Send 27 02 Key");
-				s_ucTestStep = 4;
+
+			case 4U: // 9 秒后：发送密钥 27 02 12 34
+				test_data[0] = 0x04; test_data[1] = 0x27; test_data[2] = 0x02;
+				test_data[3] = 0x12; test_data[4] = 0x34;
+				snprintf(acLine, sizeof(acLine), "Send 27 02");
+				s_ucTestStep = 5U;
 				break;
-				
-			case 4: // 第 9 秒：尝试写入数据 (F1 A0 = 55)
-				test_data[0] = 0x04; test_data[1] = 0x2E; test_data[2] = 0xF1; test_data[3] = 0xA0; test_data[4] = 0x55;
-				snprintf(acLine, sizeof(acLine), "Send 2E Write");
-				s_ucTestStep = 0; // 测试结束
+
+			case 5U: // 12 秒后：ECU 复位 11 01
+				test_data[0] = 0x02; test_data[1] = 0x11; test_data[2] = 0x01;
+				snprintf(acLine, sizeof(acLine), "Send 11 01");
+				s_ucTestStep = 0U; // 测试结束
+				break;
+
+			default:
+				s_ucTestStep = 0U;
 				break;
 		}
-		
-		ucDeviceCan_Transmit(&stDiagReq);
-		s_ulLastTick = HAL_GetTick(); // 重置计时器
-		
-		// 在屏幕左侧显示当前正在发哪一步
+
+		(void)ucDeviceCan_Transmit(&stDiagReq);
+		s_ulLastTick = HAL_GetTick();
+
 		vOledWriteStringToBuffer(30, 36, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
 		vOledRefreshFromBuffer(OLED);
 	}
