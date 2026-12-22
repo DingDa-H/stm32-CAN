@@ -19,6 +19,7 @@
 *.map
 *.lnp
 *.sct
+*.bin
 
 # J-Link 调试日志
 JLinkLog.txt

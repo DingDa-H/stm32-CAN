@@ -2,7 +2,7 @@
 #include "project.h"
 #include "can_device.h"
 #include "can_tp_mid.h"
-
+#include "boot_crc.h"
 #include "boot_uds.h"
 
 CAN_HandleTypeDef hcan;
@@ -81,7 +81,27 @@ void vBootJumpToApp(void)
     {
         return; // 不合法，死等
     }
-    
+	// 3.  元数据校验
+    const stBootMetaTdf *pstMeta = (const stBootMetaTdf *)BOOT_META_ADDR;
+
+    if (pstMeta->ulMagic != BOOT_MAGIC)
+    {
+        return;
+    }
+
+    if ((pstMeta->ulAppLen == 0U) || (pstMeta->ulAppLen > BOOT_APP_SIZE))
+    {
+        return;
+    }
+	/* 对 BOOT_APP_BASE_ADDR 起 pstMeta->ulAppLen 字节计算 CRC32 */;
+    uint32_t ulCrc = ulBootCrc32((const uint8_t *)(uintptr_t)BOOT_APP_BASE_ADDR,pstMeta->ulAppLen);
+
+	//对 0x08004000 起 ulAppLen 字节算 CRC32与元数据里的 ulCrc32 比较
+    if (ulCrc != pstMeta->ulCrc32)
+    {
+        return;
+    }
+	
 	// 停 CAN，并取消中断通知
 	if (hcan.Instance == CAN1)
 	{

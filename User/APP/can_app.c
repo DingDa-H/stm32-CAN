@@ -354,7 +354,7 @@ void vCanAppSenderTask(void)
 				static const uint8_t test_34_req[11] = {
 					0x34U, 0x00U, 0x44U,
 					0x08U, 0x00U, 0x40U, 0x00U,   // 地址 0x08004000，大端
-					0x00U, 0x00U, 0x04U, 0x00U    // 长度 0x400，大端
+					0x00U, 0x00U, 0x00U, 0x04U    // 长度 4，大端
 				};
 
 				if (ucCanTpTransmit(CAN_ID_DIAG_REQ, test_34_req, sizeof(test_34_req)) == 0U)
@@ -371,7 +371,45 @@ void vCanAppSenderTask(void)
 				break;
 			}
 
-			case 7U: // 18s：ECU 复位
+			case 7U: // 发送 0x36 数据块
+			{
+				static const uint8_t test_36_req[6] = {
+					0x36U, 0x01U, 0x11U, 0x22U, 0x33U, 0x44U
+				};
+
+				if (ucCanTpTransmit(CAN_ID_DIAG_REQ, test_36_req, sizeof(test_36_req)) == 0U)
+				{
+					snprintf(acLine, sizeof(acLine), "Send 36 Blk1");
+				}
+				else
+				{
+					snprintf(acLine, sizeof(acLine), "36 TP Fail");
+				}
+
+				ucSendSingle = 0U;
+				s_ucTestStep = 8U;
+				break;
+			}
+
+			case 8U: // 发送 0x37 请求退出传输
+			{
+				static const uint8_t test_37_req[1] = {0x37U};
+
+				if (ucCanTpTransmit(CAN_ID_DIAG_REQ, test_37_req, sizeof(test_37_req)) == 0U)
+				{
+					snprintf(acLine, sizeof(acLine), "Send 37 Exit");
+				}
+				else
+				{
+					snprintf(acLine, sizeof(acLine), "37 TP Fail");
+				}
+
+				ucSendSingle = 0U;
+				s_ucTestStep = 9U;
+				break;
+			}
+
+			case 9U: // ECU 复位
 				test_data[0] = 0x02; test_data[1] = 0x11; test_data[2] = 0x01;
 				snprintf(acLine, sizeof(acLine), "Send 11 01");
 				s_ucTestStep = 0U;

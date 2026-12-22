@@ -5,6 +5,8 @@
 #include "boot_flash.h"
 #include "can_tp_mid.h"
 #include "can_cfg.h"
+#include "boot_crc.h"
+#include <stdint.h>
 #include "project.h"
 
 static uint8_t  s_ucBootSession 		= 0x01U;            // 0x01 默认会话，0x02 编程会话
@@ -36,7 +38,7 @@ static uint8_t  s_ucProgExpectedSeq = 1U;                      	// 期望收到�
 
 /* 为后续 0x36 奇数长度缓存预留，本轮先定义并初始化 */
 static uint8_t  s_ucProgTailData    = 0U;                     	// 半字写入缓存：上一轮遗留的单字节
-static uint8_t  s_ucProgTailValid   = 0U;                     	// 遗留单字节是否有效标志
+static uint8_t  s_ucProgTailValid   = 0U;                     	// 遗留单字节是否有效标志,1有效
 
 /**
  * @brief   Bootloader UDS 模块初始化
@@ -501,6 +503,200 @@ uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t us
         *pusRespLen = 4U;
         return 0U;
     }
+	    // 0x36 TransferData
+    if (ucSid == UDS_SID_TRANSFER_DATA)
+    {
+        // 1. 长度校验：SID + 序列号 + 至少 1 字节数据
+        if (usReqLen < 3U)
+        {
+            return UDS_NRC_INCORRECT_LENGTH;
+        }
+
+        // 2. 会话、安全、状态校验
+        // 补充：编程会话、安全解锁、emBootProgDownloading 三项检查
+        if (s_ucBootSession != 0x02U) return UDS_NRC_CONDITIONS_NOT_CORRECT;
+        if (ucBootIsSecurityUnlocked() != 1U) return UDS_NRC_SECURITY_DENIED;
+        if (s_emBootProgState != emBootProgDownloading) return UDS_NRC_REQUEST_SEQUENCE_ERROR;
+        
+        // 3. 序列号校验
+        if(pucReq[1] != s_ucProgExpectedSeq) return UDS_NRC_WRONG_BLOCK_SEQUENCE_COUNTER;
+
+        const uint8_t *pucData = &pucReq[2];					//指针指向实际数据的开头
+        uint16_t usDataLen = (uint16_t)(usReqLen - 2U);			//-2 减去的是SID 和序列号
+
+        // 4. 长度边界校验
+        if((s_ulProgReceivedLen + usDataLen)> s_ulProgTotalLen) return UDS_NRC_REQUEST_OUT_OF_RANGE;
+
+        // 5. 响应缓冲区校验：肯定响应需 2 字节
+        if (*pusRespLen < 2U)
+        {
+            return UDS_NRC_RESPONSE_TOO_LONG;
+        }
+
+        // 6. 解锁 Flash
+        if (ucBootFlashUnlock() != 0U)
+        {
+            return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+        }
+
+        uint8_t ucWriteFailed = 0U;
+
+        // 7. 处理上一包遗留的奇数尾字节
+        if (s_ucProgTailValid == 1U)
+        {
+            uint16_t a = (uint16_t) pucData[0]<< 8U | (uint16_t)s_ucProgTailData;
+			if(ucBootFlashWriteHalfWord(s_ulProgTargetAddr + s_ulProgReceivedLen - 1U,a) == 0U)
+			{
+				s_ulProgReceivedLen++;
+				pucData++;										//指针指向下一个位置
+				usDataLen--;
+				s_ucProgTailValid = 0U;
+			}else ucWriteFailed = 1U;
+        }
+
+        // 8. 写入剩余偶数长度数据
+        if (ucWriteFailed == 0U)
+        {
+			// 最低一位强制清 0
+			uint16_t usEvenLen = usDataLen & 0xFFFEU;
+            if(usEvenLen > 0U)
+			{
+				// 0表示成功
+				if(ucBootFlashWriteBuffer(s_ulProgTargetAddr + s_ulProgReceivedLen, pucData, usEvenLen) == 0U)
+				{
+					s_ulProgReceivedLen += usEvenLen;
+					pucData += usEvenLen;						//指针未写入的位置
+					usDataLen -= usEvenLen;
+				}else ucWriteFailed = 1U;
+			}
+        }
+
+        // 9. 当前包剩余 1 个字节时缓存
+        if ((ucWriteFailed == 0U) && (usDataLen == 1U))
+        {
+            // 补充：保存尾字节，置有效标志，s_ulProgReceivedLen++
+			s_ucProgTailData = pucData[0];
+			s_ucProgTailValid = 1U;
+            s_ulProgReceivedLen++;
+        }
+
+        // 10. 上锁 Flash
+        vBootFlashLock();
+
+        // 11. 失败处理
+        if (ucWriteFailed != 0U)
+        {
+            s_emBootProgState = emBootProgIdle;
+			return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+        }
+
+        // 12. 序列号递增
+        // 补充：s_ucProgExpectedSeq 加 1；uint8_t 从 0xFF 自然回绕到 0x00
+		if(s_ucProgExpectedSeq == 0xFF)
+		{
+			s_ucProgExpectedSeq = 0x00;
+		}else  s_ucProgExpectedSeq ++;
+       
+
+        // 13. 肯定响应 76
+        pucResp[0] = 0x76U;
+        pucResp[1] = pucReq[1];
+        *pusRespLen = 2U;
+        return 0U;
+    }
+	// 0x37 RequestTransferExit 请求退出下载
+	if (ucSid == UDS_SID_REQUEST_TRANSFER_EXIT)
+    {
+        /* 校验请求报文长度*/
+		if (usReqLen != 1U) return UDS_NRC_INCORRECT_LENGTH;
+			  
+		/* 校验当前诊断会话为编程会话(0x02)*/
+		if (s_ucBootSession != 0x02U) return UDS_NRC_CONDITIONS_NOT_CORRECT;
+
+		/* 校验安全访问已解锁，未解锁返回安全拒绝 */
+		if (ucBootIsSecurityUnlocked() != 1U) return UDS_NRC_SECURITY_DENIED;
+
+		/* 校验当前处于下载中状态，状态不对返回请求顺序错误 */
+		if (s_emBootProgState != emBootProgDownloading)
+		{
+			return UDS_NRC_REQUEST_SEQUENCE_ERROR;
+		}
+
+		/* 校验已接收数据长度等于总下载长度，数据没收完返回请求顺序错误 */
+		if (s_ulProgReceivedLen != s_ulProgTotalLen)
+		{
+			return UDS_NRC_REQUEST_SEQUENCE_ERROR;
+		}
+
+		/* 校验响应缓冲区长度 */
+		if (*pusRespLen < 1U)
+		{
+			return UDS_NRC_RESPONSE_TOO_LONG;
+		}
+
+        // 先发送 7F 37 78 响应挂起，若返回非 0U，表示发送失败返回 0x72
+        uint8_t aucPending[3] = {0x7FU, 0x37U, 0x78U};
+		if(ucCanTpTransmit(CAN_ID_DIAG_RESP, aucPending, 3U) != 0U)
+		{
+			return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;		// 通用编程失败
+		}
+
+        if (s_ucProgTailValid == 1U)
+        {
+			// 返回非0表示解锁失败
+            if (ucBootFlashUnlock() != 0U)
+            {
+                return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+            }
+			// 奇数尾字节半字拼接
+            uint16_t usHalfWord = (uint16_t)s_ucProgTailData | 0xFF00U;
+
+            if (ucBootFlashWriteHalfWord(s_ulProgTargetAddr + s_ulProgReceivedLen - 1U,
+                                         usHalfWord) != 0U)
+            {
+				// 上锁
+                vBootFlashLock();
+                return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+            }
+
+            vBootFlashLock();
+            s_ucProgTailValid = 0U;				// 置遗留半字无效标志（遗留半字已经处理过了）
+        }
+		// 对 s_ulProgTargetAddr 起 s_ulProgTotalLen 字节计算 CRC32
+        uint32_t ulCrc = ulBootCrc32((const uint8_t *)(uintptr_t)s_ulProgTargetAddr,s_ulProgTotalLen);
+
+        stBootMetaTdf stMeta;        			// 定义一个元数据结构体变量
+		stMeta.ulMagic   = BOOT_MAGIC;  		// 魔数，用来标记这块元数据是合法有效的，Boot 上电先校验这个
+		stMeta.ulAppLen  = s_ulProgTotalLen; 	// 保存 App 固件总长度（本次下载的总字节数）
+		stMeta.ulCrc32   = ulCrc;        		// 保存刚才算出来的固件 CRC32 校验值
+		stMeta.ulVersion = 1U;           		// 固件版本号，这里固定写版本 1
+
+        if (ucBootFlashUnlock() != 0U) return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+		// 先擦除元数据页再进行写入
+        if (ucBootFlashErasePage(BOOT_META_ADDR) != 0U)
+        {
+            vBootFlashLock();
+            return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+        }
+
+        if (ucBootFlashWriteBuffer(BOOT_META_ADDR,
+                                   (const uint8_t *)&stMeta,
+                                   (uint16_t)sizeof(stMeta)) != 0U)
+        {
+			s_emBootProgState = emBootProgIdle;
+            vBootFlashLock();
+            return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+        }
+			
+        vBootFlashLock();
+		// 变更状态、发送响应
+        s_emBootProgState = emBootProgDone;
+
+        pucResp[0] = 0x77U;
+        *pusRespLen = 1U;
+        return 0U;
+    }
+	
     return UDS_NRC_SERVICE_NOT_SUPPORTED;
 }
 

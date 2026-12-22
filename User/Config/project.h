@@ -9,6 +9,7 @@
 #ifndef __PROJECT_H_
 #define __PROJECT_H_
 
+#include <stdint.h>
 
 			
 #define STM32_IC_HAL				"stm32f1xx_hal.h"
@@ -55,13 +56,25 @@
 #define CAN_NODE_RECEIVER      		0U								// 接收节点（RECEIVER）
 #define CAN_NODE_SENDER        		1U								// 发送节点（SENDER）
 
-#define CAN_NODE_ROLE          		CAN_NODE_SENDER   				/* 当前节点类型 */
+#define CAN_NODE_ROLE          		CAN_NODE_RECEIVER   				/* 当前节点类型 */
 
 /* ============ Bootloader 内存分区配置 ============ */
-#define BOOT_APP_BASE_ADDR   0x08004000U   // App 起始地址 (16KB 处)
-#define BOOT_APP_END_ADDR    0x0800FBFFU   // App 结束地址 (47KB 处)
-#define BOOT_META_ADDR       0x0800FC00U   // 元数据页
-#define BOOT_WAIT_MS         1000U         // 启动等待时间
+#define BOOT_APP_BASE_ADDR   0x08004000U   							// App 起始地址 (16KB 处)
+#define BOOT_APP_END_ADDR    0x0800FBFFU   							// App 结束地址 (47KB 处)
+#define BOOT_META_ADDR       0x0800FC00U   							// 元数据页
+#define BOOT_WAIT_MS         1000U         							// 启动等待时间
 
 #define BOOT_APP_SIZE   	(BOOT_APP_END_ADDR - BOOT_APP_BASE_ADDR + 1U)	//  App 区总大小宏
+
+#define BOOT_MAGIC 0x5A5A1234U  									// 元数据魔数，用于校验这块Flash元数据是否合法有效
+
+// Bootloader 元数据结构体，存放在预留的Meta页，记录APP固件信息
+typedef struct
+{
+    uint32_t ulMagic;       					 					// 魔数标识，固定为BOOT_MAGIC，识别是否是合法元数据
+    uint32_t ulAppLen;      					 					// APP固件有效长度（字节）
+    uint32_t ulCrc32;       					 					// APP固件的CRC32校验值，Boot启动时校验固件完整性
+    uint32_t ulVersion;     					 					// APP版本号
+} stBootMetaTdf;
+
 #endif
