@@ -59,8 +59,9 @@ static uint8_t s_ucTxSn = 1U;
 // 等待流控帧（FC）的超时时间戳
 static uint32_t s_ulTxTimestamp = 0U;
 /**
- * @brief 将接收到的底层 CAN 帧交给 ISO-TP 状态机
- * “组包（重组）”的函数
+ * @brief 组包函数
+ * 同时也是接收、发送状态机共用的事件驱动函数
+ * 将接收到的底层 CAN 帧拼成完整 UDS 报文
  *  can帧指的是诊断报文拆分后的一部分首帧、连续帧1、连续帧2
  */
 void vCanTpRxIndication(const stCanRxFrameTdf *pstFrame)
@@ -389,8 +390,9 @@ void vCanTpMainFunction(void)
 		// 未用字节统一填 0x55
 		uint8_t aucTxData[8] = {0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55};
 		
-        // 1. 检查邮箱是否有空位 
-        if (ucDeviceCan_GetTxMailboxFreeLevel() > 0U)
+        // 1. 只有全部发送邮箱空闲时才装入下一帧 CF，保证同一时刻只有一帧 CF 等待发送
+        //    （即使 TXFP=0，也不会出现后装入低号邮箱的 CF 被优先发出导致乱序）
+        if (ucDeviceCan_GetTxMailboxFreeLevel() == 3U)
         {
 			// 检查距离上一帧发送是否已经满足 STmin 的最小间隔
 			if ((HAL_GetTick() - s_ulTxCfTimestamp) < s_ucTxStmin)

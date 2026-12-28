@@ -10,8 +10,33 @@
 #include "adc_device.h"
 #include "can_timeout_mid.h"
 #include "can_tp_mid.h"
-#include "uds_mid.h"   
+#include "uds_mid.h"
+#include "uds_cfg.h"
+#include "test_app_bin.h"
 #include "main.h"
+/* ============ 发送板刷写状态机配置 ============ */
+#if (CAN_NODE_ROLE == CAN_NODE_SENDER)
+#define UPG_RESP_TIMEOUT_MS             1000U   			/* 普通 UDS 响应超时时间 */
+#define UPG_TX_RETRY_TIMEOUT_MS         500U    			/* ISO-TP 发送失败重试超时时间 */
+#define UPG_AFTER_77_DELAY_MS           100U    			/* 收到 0x77 后等待响应发送完成 */
+#define UPG_NRC_TIMEOUT                 0xF0U   			/* 本地显示用错误码：等待响应超时，不是 UDS NRC */
+#define UPG_NRC_TX_FAIL                 0xF1U   			/* 本地显示用错误码：ISO-TP 发送失败，不是 UDS NRC */
+
+static uint8_t s_ucUpgNrc;          						/* 最近一次收到的否定响应码 NRC */
+static uint8_t s_ucUpgNrcSid;       						/* 最近一次否定响应对应的请求 SID */
+static uint32_t s_ulUpgErrorTick;							// 用于记录时间，方便显示计时，停留一段时间后自动返回
+static uint8_t s_ucUpgErrorDrawn;    						/* 错误提示是否已经绘制，避免循环清除刷新造成闪烁 */
+
+static emUpgradeStateTdf s_emUpgState;       				//当前状态
+static uint32_t s_ulUpgTick;                 				//状态进入时的时间戳，用于超时判断
+static uint32_t s_ulUpgRespTimeoutMs;        				//当前响应超时时间：普通响应 1000ms，收到 0x78 后切到 P2*
+static uint32_t s_ulUpgOffset;               				//记录现在已经发到固件的第几个字节了
+static uint8_t s_ucUpgBlockSeq;              				//0x36块序列号
+static uint8_t ucUpgradeStartReq = 0;		 				// 0表示未触发，1表示按钮按下
+static uint32_t s_ulUpgBinLen;								// 发送板状态机内部使用的本次刷写总长度
+#endif
+
+
 // 业务层发送缓存（与测试层隔离开）：三类发送帧各用独立缓冲，Tim/Tri/Req 各自递增、互不影响
 static uint8_t s_aucAppTxData_Timing[8]  = {0x11, 0x22, 0x33, 0x44};
 static uint8_t s_aucAppTxData_Trigger[8] = {0x11, 0x22, 0x33, 0x44};
@@ -196,6 +221,520 @@ void vCanAppInit(void)
     }
 }
 
+#if (CAN_NODE_ROLE == CAN_NODE_SENDER)
+/**
+ * @brief   切换升级状态并刷新状态时间戳
+ */
+static void vUpgGotoState(emUpgradeStateTdf emNextState)
+{
+    s_emUpgState = emNextState;
+    s_ulUpgTick = HAL_GetTick();
+    s_ulUpgRespTimeoutMs = UPG_RESP_TIMEOUT_MS;
+}
+
+/**
+ * @brief   进入升级错误状态并记录错误码、SID 和错误时间戳
+ */
+static void vUpgEnterError(uint8_t ucSid, uint8_t ucNrc)
+{
+    s_ucUpgNrcSid = ucSid;
+    s_ucUpgNrc = ucNrc;
+    s_ulUpgErrorTick = HAL_GetTick();
+    s_ucUpgErrorDrawn = 0U;
+    s_emUpgState = UPG_ERROR;
+}
+
+/**
+ * @brief   尝试发送升级请求，发送成功则切换到下一状态
+ * @retval  1：发送成功；0：发送失败或已进入错误状态
+ */
+static uint8_t ucUpgTrySend(uint8_t ucSid,
+                            const uint8_t *pucData,
+                            uint16_t usLen,
+                            emUpgradeStateTdf emNextState)
+{
+    if (ucCanTpTransmit(CAN_ID_DIAG_REQ, pucData, usLen) == 0U)
+    {
+        vUpgGotoState(emNextState);
+        return 1U;
+    }
+
+    if ((HAL_GetTick() - s_ulUpgTick) >= UPG_TX_RETRY_TIMEOUT_MS)
+    {
+        vUpgEnterError(ucSid, UPG_NRC_TX_FAIL);
+    }
+    return 0U;
+}
+
+/**
+ * @brief   检查等待响应是否超时，超时则进入错误状态
+ * @retval  1：已超时；0：未超时
+ */
+static uint8_t ucUpgCheckRespTimeout(uint8_t ucSid)
+{
+    if ((HAL_GetTick() - s_ulUpgTick) >= s_ulUpgRespTimeoutMs)
+    {
+        vUpgEnterError(ucSid, UPG_NRC_TIMEOUT);
+        return 1U;
+    }
+    return 0U;
+}
+
+/**
+ * @brief   处理 7F 否定响应；0x78 响应挂起时重新计时
+ * @retval  1：已处理否定响应；0：不是对应 SID 的否定响应
+ */
+static uint8_t ucUpgHandleNrc(uint8_t ucExpectedSid)
+{
+    if ((usDiagLen >= 3U) &&
+        (aucDiagBuf[0] == 0x7FU) &&
+        (aucDiagBuf[1] == ucExpectedSid))
+    {
+        if (aucDiagBuf[2] == 0x78U)
+        {
+            // 收到响应挂起后使用 P2*（UDS_P2_STAR_MS）继续等待，避免 0x31 擦除超过 1 秒误判超时
+            s_ulUpgRespTimeoutMs = UDS_P2_STAR_MS;
+            s_ulUpgTick = HAL_GetTick();
+        }
+        else
+        {
+            vUpgEnterError(aucDiagBuf[1], aucDiagBuf[2]);
+        }
+        return 1U;
+    }
+    return 0U;
+}
+
+/**
+ * @brief   组装 0x34 RequestDownload 请求报文
+ * @retval  请求报文长度（11 字节）
+ */
+static uint16_t usUpgBuildRequestDownload(uint8_t *pucBuf, uint32_t ulAddr, uint32_t ulLen)
+{
+    pucBuf[0]  = 0x34U;
+    pucBuf[1]  = 0x00U;
+    pucBuf[2]  = 0x44U;
+
+    pucBuf[3]  = (uint8_t)((ulAddr >> 24) & 0xFFU);
+    pucBuf[4]  = (uint8_t)((ulAddr >> 16) & 0xFFU);
+    pucBuf[5]  = (uint8_t)((ulAddr >> 8)  & 0xFFU);
+    pucBuf[6]  = (uint8_t)( ulAddr        & 0xFFU);
+
+    pucBuf[7]  = (uint8_t)((ulLen >> 24) & 0xFFU);
+    pucBuf[8]  = (uint8_t)((ulLen >> 16) & 0xFFU);
+    pucBuf[9]  = (uint8_t)((ulLen >> 8)  & 0xFFU);
+    pucBuf[10] = (uint8_t)( ulLen        & 0xFFU);
+
+    return 11U;
+}
+
+/**
+ * @brief   计算当前 0x36 块可发送的数据长度
+ * @retval  本块数据长度，最多 CAN_TP_RX_BUF_SIZE - 2 字节
+ * @note    剩余长度按 s_ulUpgBinLen - s_ulUpgOffset 计算；
+ *          SID 和块序列计数器各占 1 字节，不包含在数据长度内
+ */
+static uint16_t usUpgGetBlockDataLen(void)
+{
+    uint32_t ulRemain;
+    uint16_t usMaxDataLen = (uint16_t)(CAN_TP_RX_BUF_SIZE - 2U);
+
+    if (s_ulUpgOffset >= s_ulUpgBinLen)
+    {
+        return 0U;
+    }
+
+    ulRemain = s_ulUpgBinLen - s_ulUpgOffset;
+    if (ulRemain > (uint32_t)usMaxDataLen)
+    {
+        return usMaxDataLen;
+    }
+    return (uint16_t)ulRemain;
+}
+
+/**
+ * @brief   周期跑的自动升级状态机任务函数
+ */
+void vSenderUpgradeTask(void)
+{
+	
+    switch(s_emUpgState)
+	{
+		case UPG_IDLE:
+		{
+			// 判断按键是否被按下，按下进入
+			if(ucUpgradeStartReq != 0) 
+			{
+				ucUpgradeStartReq = 0U; 			//清除标志
+				s_ucUpgNrc = 0U;
+				s_ucUpgNrcSid = 0U;
+				s_ulUpgErrorTick = 0U;
+				vUpgGotoState(UPG_SEND_10_02);
+				
+				s_ulUpgOffset = 0U;
+				s_ucUpgBlockSeq = 1U;
+				s_ulUpgBinLen = s_ulTestAppBinLen;
+			}
+			break;
+		}
+		case UPG_SEND_10_02:
+		{
+			static const uint8_t aucData[] = {0x10U, 0x02U};
+			// 发送对应的UDS以及做发送失败后的重试的时间判断
+			(void)ucUpgTrySend(UDS_SID_DIAG_SESSION, aucData, (uint16_t)sizeof(aucData), UPG_WAIT_50);
+			break;
+		}
+		case UPG_WAIT_50:
+		{
+			// 检查等待响应是否超时
+			if (ucUpgCheckRespTimeout(UDS_SID_DIAG_SESSION) != 0U)
+			{
+				break;
+			}
+			// 没超时，尝试从 ISO-TP 取数据
+			if(ucCanTpGetMessage(aucDiagBuf,sizeof(aucDiagBuf),&usDiagLen) == 1U)
+			{
+				// 处理 7F 否定响应，1 ：已处理否定响应
+				if (ucUpgHandleNrc(UDS_SID_DIAG_SESSION) == 0U)
+				{
+					//成功取得,判断收到50 02肯定响应
+					if ((usDiagLen >= 2U) && (aucDiagBuf[0] == 0x50U) &&
+							 (aucDiagBuf[1] == 0x02U))
+					{
+						vUpgGotoState(UPG_SEND_27_01);
+					}
+				}
+			}
+			break;
+		}
+		case UPG_SEND_27_01:
+		{
+			static const uint8_t aucData[] = {0x27U, 0x01U};
+			(void)ucUpgTrySend(UDS_SID_SECURITY_ACCESS, aucData, (uint16_t)sizeof(aucData), UPG_WAIT_6701);
+			break;
+		}
+		case UPG_WAIT_6701:
+		{
+			// 发送对应的UDS以及做发送失败后的重试的时间判断
+			if (ucUpgCheckRespTimeout(UDS_SID_SECURITY_ACCESS) != 0U)
+			{
+				break;
+			}
+			// 尝试从 ISO-TP 取数据
+			if(ucCanTpGetMessage(aucDiagBuf,sizeof(aucDiagBuf),&usDiagLen) == 1U)
+			{
+				// 处理 7F 否定响应，1 ：已处理否定响应
+				if (ucUpgHandleNrc(UDS_SID_SECURITY_ACCESS) == 0U)
+				{
+					//成功取得,判断收到67 01 + 2字节种子肯定响应
+					if ((usDiagLen >= 4U) && (aucDiagBuf[0] == 0x67U) && (aucDiagBuf[1] == 0x01U))
+					{
+						vUpgGotoState(UPG_SEND_27_02);
+					}
+				}
+			}
+			break;
+		}
+		case UPG_SEND_27_02:
+		{
+			static const uint8_t aucData[] = {0x27U, 0x02U, 0x12U, 0x34U};
+			// 发送对应的UDS以及做发送失败后的重试的时间判断
+			(void)ucUpgTrySend(UDS_SID_SECURITY_ACCESS, aucData, (uint16_t)sizeof(aucData), UPG_WAIT_6702);
+			break;
+		}
+		case UPG_WAIT_6702:
+		{
+			// 检查等待响应是否超时
+			if (ucUpgCheckRespTimeout(UDS_SID_SECURITY_ACCESS) != 0U)
+			{
+				break;
+			}
+			// 尝试从 ISO-TP 取数据
+			if(ucCanTpGetMessage(aucDiagBuf,sizeof(aucDiagBuf),&usDiagLen) == 1U)
+			{
+				// 处理 7F 否定响应，1 ：已处理否定响应
+				if (ucUpgHandleNrc(UDS_SID_SECURITY_ACCESS) == 0U)
+				{
+					//成功取得,判断收到67 02肯定响应
+					if ((usDiagLen >= 2U) && (aucDiagBuf[0] == 0x67U) && (aucDiagBuf[1] == 0x02U))
+					{
+						vUpgGotoState(UPG_SEND_31);
+					}
+				}
+			}
+			break;
+		}
+		case UPG_SEND_31:
+		{
+			static const uint8_t aucData[] = {0x31U, 0x01U, 0xFFU, 0x00U};
+			// 发送对应的UDS以及做发送失败后的重试的时间判断
+			(void)ucUpgTrySend(UDS_SID_ROUTINE_CONTROL, aucData, (uint16_t)sizeof(aucData), UPG_WAIT_71);
+			break;
+		}
+		case UPG_WAIT_71:
+		{
+			// 检查等待响应是否超时
+			if (ucUpgCheckRespTimeout(UDS_SID_ROUTINE_CONTROL) != 0U)
+			{
+				break;
+			}
+			// 尝试从 ISO-TP 取数据
+			if(ucCanTpGetMessage(aucDiagBuf,sizeof(aucDiagBuf),&usDiagLen) == 1U)
+			{
+				// 处理 7F 否定响应，1 ：已处理否定响应
+				if (ucUpgHandleNrc(UDS_SID_ROUTINE_CONTROL) == 0U)
+				{
+					//成功取得,判断收到71 01 FF 00肯定响应
+					if ((usDiagLen >= 4U) &&
+						(aucDiagBuf[0] == 0x71U) &&
+						(aucDiagBuf[1] == 0x01U) &&
+						(aucDiagBuf[2] == 0xFFU) &&
+						(aucDiagBuf[3] == 0x00U))
+					{
+						vUpgGotoState(UPG_SEND_34);
+					}
+				}
+			}
+			break;
+		}
+		case UPG_SEND_34:
+		{
+			uint8_t aucData[11];
+			// 组装 0x34 RequestDownload 请求报文
+			uint16_t usDataLen = usUpgBuildRequestDownload(aucData, BOOT_APP_BASE_ADDR, s_ulUpgBinLen);
+			// // 发送对应的UDS以及做发送失败后的重试的时间判断
+			(void)ucUpgTrySend(UDS_SID_REQUEST_DOWNLOAD, aucData, usDataLen, UPG_WAIT_74);
+			break;
+		}
+		case UPG_WAIT_74:
+		{
+			// 检查等待响应是否超时
+			if (ucUpgCheckRespTimeout(UDS_SID_REQUEST_DOWNLOAD) != 0U)
+			{
+				break;
+			}
+			// 尝试从 ISO-TP 取数据
+			if(ucCanTpGetMessage(aucDiagBuf,sizeof(aucDiagBuf),&usDiagLen) == 1U)
+			{
+				// 处理 7F 否定响应，1 ：已处理否定响应
+				if (ucUpgHandleNrc(UDS_SID_REQUEST_DOWNLOAD) == 0U)
+				{
+					//成功取得,判断收到74 20 00 40肯定响应
+					if ((usDiagLen >= 4U) &&
+						(aucDiagBuf[0] == 0x74U) &&
+						(aucDiagBuf[1] == 0x20U) &&
+						(aucDiagBuf[2] == 0x00U) &&
+						(aucDiagBuf[3] == 0x40U))
+					{
+						vUpgGotoState(UPG_SEND_36);
+					}
+				}
+			}
+			break;
+		}
+		case UPG_SEND_36:
+		{
+			// 根据当前取数据的位置，从镜像中取出一块数据，组装成 0x36 请求并发送
+			uint8_t aucData[CAN_TP_RX_BUF_SIZE];	// 用于组装 0x36 请求
+			uint16_t usDataLen;					// 本块数据长度
+
+			// 防御检查：已经没有剩余数据时，不发送 0x36
+			if (s_ulUpgOffset >= s_ulUpgBinLen)
+			{
+				vUpgGotoState(UPG_SEND_37);
+				break;
+			}
+
+			// 1. 计算本块实际要发送的数据长度，最多 62 字节
+			usDataLen = usUpgGetBlockDataLen();
+			if (usDataLen == 0U)
+			{
+				vUpgGotoState(UPG_SEND_37);
+				break;
+			}
+
+			// 2. 组装 0x36 请求：SID + 块序列号 + 数据
+			aucData[0] = UDS_SID_TRANSFER_DATA;  // 0x36
+			aucData[1] = s_ucUpgBlockSeq;
+
+			// 3. 从 s_TestAppBin + s_ulUpgOffset 取数据
+			for (uint16_t i = 0U; i < usDataLen; i++)
+			{
+				aucData[2U + i] = s_TestAppBin[s_ulUpgOffset + i];
+			}
+
+			// 4. 发送并进入等待 0x76 响应状态
+			(void)ucUpgTrySend(UDS_SID_TRANSFER_DATA,
+							   aucData,
+							   (uint16_t)(usDataLen + 2U),
+							   UPG_WAIT_76);
+			break;
+		}
+		
+		case UPG_WAIT_76:
+		{
+			// 检查等待响应是否超时
+			if (ucUpgCheckRespTimeout(UDS_SID_TRANSFER_DATA) != 0U)
+			{
+				break;
+			}
+			// 尝试从 ISO-TP 取数据
+			if(ucCanTpGetMessage(aucDiagBuf,sizeof(aucDiagBuf),&usDiagLen) == 1U)
+			{
+				// 处理 7F 否定响应，1 ：已处理否定响应
+				if (ucUpgHandleNrc(UDS_SID_TRANSFER_DATA) == 0U)
+				{
+					// 成功取得，判断收到 76 <seq> 肯定响应，且序号与本次发送一致
+					if ((usDiagLen >= 2U) &&
+						(aucDiagBuf[0] == 0x76U) &&
+						(aucDiagBuf[1] == s_ucUpgBlockSeq))
+					{
+						// 此时 offset 尚未推进，重新计算出的就是本次已确认块的数据长度
+						uint16_t usBlockLen = usUpgGetBlockDataLen();
+
+						// 更新刷写到的字节位置
+						s_ulUpgOffset += usBlockLen;
+
+						// 块序列号递增，0xFF 后回绕到 0x00
+						if (s_ucUpgBlockSeq == 0xFFU)
+						{
+							s_ucUpgBlockSeq = 0U;
+						}
+						else
+						{
+							s_ucUpgBlockSeq++;
+						}
+
+						// 如果没发完继续发，否则进入 0x37
+						if (s_ulUpgOffset < s_ulUpgBinLen)
+						{
+							vUpgGotoState(UPG_SEND_36);
+						}
+						else
+						{
+							vUpgGotoState(UPG_SEND_37);
+						}
+					}
+				}
+			}
+			break;
+		}
+		case UPG_SEND_37:
+		{
+			static const uint8_t aucData[] = {0x37U};
+			// 发送对应的UDS以及做发送失败后的重试的时间判断
+			(void)ucUpgTrySend(UDS_SID_REQUEST_TRANSFER_EXIT, aucData, (uint16_t)sizeof(aucData), UPG_WAIT_77);
+			break;
+		}
+		case UPG_WAIT_77:
+		{
+			// 检查等待响应是否超时
+			if (ucUpgCheckRespTimeout(UDS_SID_REQUEST_TRANSFER_EXIT) != 0U)
+			{
+				break;
+			}
+			// 尝试从 ISO-TP 取数据
+			if(ucCanTpGetMessage(aucDiagBuf,sizeof(aucDiagBuf),&usDiagLen) == 1U)
+			{
+				// 处理 7F 否定响应，1 ：已处理否定响应
+				if (ucUpgHandleNrc(UDS_SID_REQUEST_TRANSFER_EXIT) == 0U)
+				{
+					//成功取得,判断收到77肯定响应
+					if ((usDiagLen >= 1U) && (aucDiagBuf[0] == 0x77U))
+					{
+						vUpgGotoState(UPG_DELAY_AFTER_77);
+					}
+				}
+			}
+			break;
+		}
+		case UPG_DELAY_AFTER_77:
+		{
+			if ((HAL_GetTick() - s_ulUpgTick) >= UPG_AFTER_77_DELAY_MS)
+			{
+				vUpgGotoState(UPG_SEND_11_01);
+			}
+			break;
+		}
+		case UPG_SEND_11_01:
+		{
+			static const uint8_t aucData[] = {0x11U,0x01U};
+			// 发送 0x11 01 ECUReset，发送成功后回到 IDLE 并显示升级完成
+			if (ucUpgTrySend(UDS_SID_ECU_RESET,
+							 aucData,
+							 (uint16_t)sizeof(aucData),
+							 UPG_IDLE) != 0U)
+			{
+				vOledClearBuffer(OLED);
+				char acLine[] = "success";
+				vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+				vOledRefreshFromBuffer(OLED);
+			}
+			break;
+		}
+		case UPG_ERROR:
+		{
+			if (s_ucUpgErrorDrawn == 0U)
+			{
+				vOledClearBuffer(OLED);
+
+				char acLine[24];
+				// 错误码与对应 SID 已保存在 s_ucUpgNrc / s_ucUpgNrcSid 中，不依赖接收长度
+				snprintf(acLine, sizeof(acLine), "NRC:%02X(SID:%02X)", s_ucUpgNrc, s_ucUpgNrcSid);
+				vOledWriteStringToBuffer(30, 0, (uint8_t*)acLine, emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
+
+				vOledRefreshFromBuffer(OLED);
+				s_ucUpgErrorDrawn = 1U;
+			}
+			if ((HAL_GetTick() - s_ulUpgErrorTick) >= 2000U)
+			{
+				s_emUpgState = UPG_IDLE;
+			}
+			break;
+		}
+	}
+		
+    /*
+     * ================= 升级状态机约定 =================
+     *
+     * 通用规则：
+     * 1. SEND_* 状态负责准备本次请求并调用 ucUpgTrySend()：
+     *    - 发送成功：切换到下一状态并刷新 s_ulUpgTick；
+     *    - 发送失败：在 UPG_TX_RETRY_TIMEOUT_MS 内重试，超时进入 UPG_ERROR，
+     *      错误码为 UPG_NRC_TX_FAIL，错误 SID 为当前请求的 SID。
+     * 2. WAIT_* 状态先调用 ucUpgCheckRespTimeout() 判断响应是否超时，
+     *    再用 ucCanTpGetMessage() 取出完整响应，并调用 ucUpgHandleNrc()：
+     *    - 7F <SID> 78：响应挂起，刷新 s_ulUpgTick 后继续等当前状态；
+     *    - 其他 7F <SID> <NRC>：保存实际 SID/NRC 并进入 UPG_ERROR；
+     *    - 超时：进入 UPG_ERROR，错误码为 UPG_NRC_TIMEOUT，SID 为当前等待的服务。
+     * 3. 判断肯定响应时必须同时检查响应长度和响应字节，不能只看首字节。
+     * 4. UPG_ERROR 使用 s_ucUpgNrc / s_ucUpgNrcSid 显示错误，不依赖 usDiagLen；
+     *    停留 2000ms 后自动回到 UPG_IDLE。
+     *
+     * UPG_SEND_37 -> UPG_WAIT_77：
+     * - SEND_37 发送 0x37 RequestTransferExit，成功后进入 UPG_WAIT_77；
+     * - WAIT_77 期待肯定响应 77（至少 1 字节）；
+     * - Bootloader 在 0x37 内先回 7F 37 78 再计算 CRC、写元数据，
+     *   公共 NRC 处理会识别 0x78 并刷新等待计时；
+     * - 收到 77 后进入 UPG_DELAY_AFTER_77。
+     *
+     * UPG_DELAY_AFTER_77：
+     * - 收到 0x77 后等待 UPG_AFTER_77_DELAY_MS（当前 100ms），
+     *   给 0x77 肯定响应留出发送完成时间；
+     * - 等待时间到后进入 UPG_SEND_11_01。
+     *
+     * UPG_SEND_11_01：
+     * - 发送 11 01 ECUReset，发送成功后回到 UPG_IDLE 并在 OLED 显示升级完成；
+     * - 接收板收到 11 01 后回复 51 01 并复位，复位后由 Bootloader 校验元数据并跳转新 App。
+     *
+     * 错误码说明：
+     * - UPG_NRC_TIMEOUT = 0xF0：本端等待响应超时；
+     * - UPG_NRC_TX_FAIL = 0xF1：本端 ISO-TP 发送失败超时；
+     * - 这两个是本地显示用错误码，不是标准 UDS NRC。
+     */
+}
+#endif
+
 /**
  * @brief   发送板业务任务
  */
@@ -255,10 +794,6 @@ void vCanAppSenderTask(void)
 	// 2. 按键触发发送
 	emButEventTdf emEventUp = emBtnGetCurEvent(BUTTON_UP);
 	
-	// 定义静态变量用于状态机
-	static uint8_t s_ucTestStep = 0;
-	static uint32_t s_ulLastTick = 0;
-	
 	if (emEventUp == emBtnEvent_Click)
 	{
 #if 0
@@ -271,36 +806,18 @@ void vCanAppSenderTask(void)
         }
 #endif
 		
-		s_ucTestStep = 1U;
-		s_ulLastTick = HAL_GetTick() - 3000U;   // 第一步立即发
-		vBtnEventClear(BUTTON_UP);
-
-		vOledWriteStringToBuffer(30, 48, (uint8_t*)"M4 Test     ",
-			emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
-		vOledRefreshFromBuffer(OLED);
-		// 构造单帧 0x10 03 请求 (ID: 0x7E0)
-//		stCanTxParamTdf stDiagReq;
-//		    
-//		uint8_t test_data[8] = {0x02, 0x27, 0x01, 0x55, 0x55, 0x55, 0x55, 0x55};
-//		
-//        stDiagReq.ulID = CAN_ID_DIAG_REQ;    // 0x7E0
-//        stDiagReq.ucDLC = 8;
-//        stDiagReq.pucData = test_data;	 // 发送数据缓冲区指针
-//        stDiagReq.ulIDE = CAN_ID_STD;
-//        stDiagReq.ulRTR = CAN_RTR_DATA;
-//        
-//        ucDeviceCan_Transmit(&stDiagReq);    // 发出请求
 		
-		/* 数据只在事件到达时自增一次，失败重发的是同一帧 */
-//		s_aucAppTxData_Trigger[0]++;
-//		s_aucAppTxData_Trigger[1]++;
-//		s_aucAppTxData_Trigger[2]++;
-//		s_aucAppTxData_Trigger[3]++;
-//		s_ucTriggerFlag = 2U;			/* 2 = 数据已备好，待发送 */
+		// 触发升级状态机，后续请求由 vSenderUpgradeTask() 周期轮询发送
+#if (CAN_NODE_ROLE == CAN_NODE_SENDER)
+		ucUpgradeStartReq = 1U;
+#endif
 		vBtnEventClear(BUTTON_UP);
 	}
 	
-	// 2. 按键触发发送（Bootloader M4 下载测试序列）
+#if 0
+	// 原 M4 手动下载测试序列，现已由 vSenderUpgradeTask() 状态机替代，保留代码备查
+	static uint8_t s_ucTestStep = 0;
+	static uint32_t s_ulLastTick = 0;
 
 	if ((s_ucTestStep > 0U) && ((HAL_GetTick() - s_ulLastTick) >= 3000U))
 	{
@@ -432,6 +949,7 @@ void vCanAppSenderTask(void)
 			emOledFontSize_6x12, emOledPixelShowMode_Positive, OLED);
 		vOledRefreshFromBuffer(OLED);
 	}
+#endif
 	
 	if(s_ucTriggerFlag == 2U)
 	{
@@ -463,8 +981,9 @@ void vCanAppSenderTask(void)
         }
 	}
 	
-#if 1
-	// ---- 提取 ISO-TP 完整的回显数据（回显测试已通过，保留备查）----
+#if 0
+	// 原 ISO-TP 回显测试代码。升级流程中 UDS 响应由 vSenderUpgradeTask() 统一读取，
+	// 此处不能再调用 ucCanTpGetMessage()，否则会抢先取走 50 02 等升级响应，导致状态机超时。
     uint8_t ucDiagRxBuf[64];
     uint16_t usDiagRxLen = 0U;
     
@@ -494,7 +1013,8 @@ void vCanAppSenderTask(void)
     }
 #endif
 
-    vOledRefreshFromBuffer(OLED);
+	// 不再每圈主循环无条件刷新 OLED：一次全屏刷新约十几毫秒，会拖慢 ISO-TP 连续帧发送。
+	// 界面更新由 100ms 定时分支、按键触发分支及升级状态机内部自行刷新。
 	
 	if (s_ucRequestFlag == 1U)			/* 1 = 收到请求，数据尚未准备 */
 	{

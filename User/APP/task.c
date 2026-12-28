@@ -84,6 +84,8 @@ void vtask(void)
 	vCanTpMainFunction();			// ISO-TP 诊断处理周期任务
 
 #if (CAN_NODE_ROLE == CAN_NODE_SENDER)
+	
+	vSenderUpgradeTask();
     vCanAppSenderTask();
 #else
     vCanAppReceiverTask();

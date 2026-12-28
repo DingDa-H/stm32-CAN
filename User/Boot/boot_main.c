@@ -33,7 +33,8 @@ void vBootCanInit(void)
 	hcan.Init.AutoWakeUp = DISABLE;
 	hcan.Init.AutoRetransmission = ENABLE;
 	hcan.Init.ReceiveFifoLocked = DISABLE;
-	hcan.Init.TransmitFifoPriority = DISABLE;
+	/* 按请求顺序发送：同一 ID 的多帧连续帧不能按邮箱号插队，否则接收端会报序列号错误 */
+	hcan.Init.TransmitFifoPriority = ENABLE;
     HAL_CAN_Init(&hcan);
     
     // 全通滤波（为了先测通，接收所有报文）
@@ -155,12 +156,14 @@ int main(void)
 		//读取数据
         while (ucDeviceCan_ReadRxFrame(&stFrame) == 1U)
         {
-            if (stFrame.stHeader.StdId == CAN_ID_DIAG_REQ)
+            if ((stFrame.stHeader.IDE == CAN_ID_STD) &&
+                (stFrame.stHeader.StdId == CAN_ID_DIAG_REQ))
             {
 				//Tp的组包函数
                 vCanTpRxIndication(&stFrame);
             }
         }
+
 		 // --- 第二步：如果收到完整请求，分发处理 ---
         uint8_t reqBuf[64];
         uint16_t reqLen = 0U;

@@ -109,6 +109,18 @@ int main(void)
     Button_Init();
 	vCanAppInit();
 	vAdcDeviceInit();
+#if (CAN_NODE_ROLE == CAN_NODE_RECEIVER)
+	 /* ===== 阶段二最小 App：显示 APP V2 ===== */	
+    vOledClearBuffer(OLED);              // 先清一次显存，保险
+    vOledWriteStringToBuffer(40, 24, (uint8_t*)"APP V2",
+                             emOledFontSize_8x16,
+                             emOledPixelShowMode_Positive,
+                             OLED);
+    vOledRefreshFromBuffer(OLED);        // 必须刷新，否则屏幕不更新
+#else
+    vOledClearBuffer(OLED);
+    vOledRefreshFromBuffer(OLED);
+#endif
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -116,9 +128,13 @@ int main(void)
   while (1)
   {
     /* USER CODE END WHILE */
-
+	
     /* USER CODE BEGIN 3 */
+#if (CAN_NODE_ROLE == CAN_NODE_SENDER)
 	  vtask();
+#else
+	  vOledRefreshFromBuffer(OLED);
+#endif
   }
   /* USER CODE END 3 */
 }
@@ -242,7 +258,8 @@ static void MX_CAN_Init(void)
   hcan.Init.AutoWakeUp = DISABLE;
   hcan.Init.AutoRetransmission = ENABLE;
   hcan.Init.ReceiveFifoLocked = DISABLE;
-  hcan.Init.TransmitFifoPriority = DISABLE;
+  /* 按请求顺序发送：同一 ID 的多帧连续帧不能按邮箱号插队，否则接收端会报序列号错误 */
+  hcan.Init.TransmitFifoPriority = ENABLE;
   if (HAL_CAN_Init(&hcan) != HAL_OK)
   {
     Error_Handler();

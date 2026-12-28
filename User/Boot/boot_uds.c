@@ -88,7 +88,7 @@ uint8_t ucBootIsProgrammingRequested(void)
  */
 uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t usReqLen, uint8_t *pucResp, uint16_t *pusRespLen)
 {
-    // 实现 0x10 (会话控制)
+		// 实现 0x10 (会话控制)
     if (ucSid == UDS_SID_DIAG_SESSION)
     {
         // 1. 长度校验：必须 2 字节
@@ -107,9 +107,21 @@ uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t us
         if (*pusRespLen < 6U) return UDS_NRC_RESPONSE_TOO_LONG;
 
         // 5. 所有校验通过后再改状态，防止容量不足导致状态半改
+		
+		// 会话切换，无论切到默认/编程会话，必须重置整套下载状态机
+		// 防止：中途切会话，旧的s_emBootProgDownloading等状态残留，绕过0x31直接继续0x36
         s_ucBootSession = subFunc;
 		s_ucSecurityLevel = 0U;
 		s_ucBootSeedRequested = 0U;
+		
+		s_emBootProgState 	= emBootProgIdle;
+		s_ulProgTargetAddr  = 0U;
+		s_ulProgTotalLen    = 0U;
+		s_ulProgReceivedLen = 0U;
+		s_ucProgExpectedSeq = 1U;
+		s_ucProgTailData    = 0U;
+		s_ucProgTailValid   = 0U;
+
 
         // 6. 抑制肯定响应位：带 0x80 则只切会话、不回包
         if ((pucReq[1] & 0x80U) != 0U)
@@ -129,7 +141,7 @@ uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t us
         *pusRespLen = 6U;
         return 0U;
     }
-    // 0x27
+		// 0x27
 	if(ucSid == UDS_SID_SECURITY_ACCESS)
 	{
 		// 1. 长度校验：必须是 >=2 字节 (SID + 子功能)
@@ -267,7 +279,7 @@ uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t us
 		}
 	}
 	
-    // 0x3E (心跳，原样回复)
+		// 0x3E (心跳，原样回复)
     if(ucSid == UDS_SID_TESTER_PRESENT)
 	{
 		// 1. 长度校验：必须是 2 字节 (SID + 子功能)
@@ -604,7 +616,7 @@ uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t us
         *pusRespLen = 2U;
         return 0U;
     }
-	// 0x37 RequestTransferExit 请求退出下载
+		// 0x37 RequestTransferExit 请求退出下载
 	if (ucSid == UDS_SID_REQUEST_TRANSFER_EXIT)
     {
         /* 校验请求报文长度*/
@@ -646,14 +658,20 @@ uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t us
 			// 返回非0表示解锁失败
             if (ucBootFlashUnlock() != 0U)
             {
+				s_emBootProgState = emBootProgIdle;
+				s_ucProgTailValid = 0U;
+
                 return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
             }
 			// 奇数尾字节半字拼接
             uint16_t usHalfWord = (uint16_t)s_ucProgTailData | 0xFF00U;
-
+			// 返回非0表示解锁失败
             if (ucBootFlashWriteHalfWord(s_ulProgTargetAddr + s_ulProgReceivedLen - 1U,
                                          usHalfWord) != 0U)
             {
+				s_emBootProgState = emBootProgIdle;
+				s_ucProgTailValid = 0U;
+
 				// 上锁
                 vBootFlashLock();
                 return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
@@ -665,16 +683,27 @@ uint8_t ucBootHandleUdsService(uint8_t ucSid, const uint8_t *pucReq, uint16_t us
 		// 对 s_ulProgTargetAddr 起 s_ulProgTotalLen 字节计算 CRC32
         uint32_t ulCrc = ulBootCrc32((const uint8_t *)(uintptr_t)s_ulProgTargetAddr,s_ulProgTotalLen);
 
-        stBootMetaTdf stMeta;        			// 定义一个元数据结构体变量
+		// 定义一个元数据结构体变量
+		stBootMetaTdf stMeta = {0};
+
 		stMeta.ulMagic   = BOOT_MAGIC;  		// 魔数，用来标记这块元数据是合法有效的，Boot 上电先校验这个
 		stMeta.ulAppLen  = s_ulProgTotalLen; 	// 保存 App 固件总长度（本次下载的总字节数）
 		stMeta.ulCrc32   = ulCrc;        		// 保存刚才算出来的固件 CRC32 校验值
 		stMeta.ulVersion = 1U;           		// 固件版本号，这里固定写版本 1
 
-        if (ucBootFlashUnlock() != 0U) return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+        if (ucBootFlashUnlock() != 0U)
+		{
+			s_emBootProgState = emBootProgIdle;
+			s_ucProgTailValid = 0U;
+			return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
+		}			
 		// 先擦除元数据页再进行写入
         if (ucBootFlashErasePage(BOOT_META_ADDR) != 0U)
         {
+			// 失败
+			s_emBootProgState = emBootProgIdle;
+			s_ucProgTailValid = 0U;
+
             vBootFlashLock();
             return UDS_NRC_GENERAL_PROGRAMMING_FAILURE;
         }

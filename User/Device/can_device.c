@@ -118,6 +118,10 @@ void HAL_CAN_RxFifo0MsgPendingCallback(CAN_HandleTypeDef *hcan)
         //队列未满
 		if (ucNextHead != s_ucRxTail)					
 		{
+			/* HAL_CAN_GetRxMessage() 接收扩展帧时只写 ExtId、不写 StdId；
+			   队列槽位是复用的，先清零 StdId/ExtId，避免残留的标准 ID 被上层误判 */
+			s_astRxQueue[s_ucRxHead].stHeader.StdId = 0U;
+			s_astRxQueue[s_ucRxHead].stHeader.ExtId = 0U;
 			// 读取FIFO0整帧报文入队
 			HAL_CAN_GetRxMessage(hcan, CAN_RX_FIFO0, &s_astRxQueue[s_ucRxHead].stHeader, s_astRxQueue[s_ucRxHead].aucData);
 			// 置标志，主循环处理数据，禁止在这里刷屏、延时
